@@ -5,8 +5,8 @@ BUILD=$(mktemp -d)
 trap 'rm -rf "$BUILD"' EXIT
 PACKAGE="$BUILD/wordstudy-gtk"
 DEST="$PACKAGE/usr/share/wordstudy-gtk"
-mkdir -p "$PACKAGE/DEBIAN" "$DEST" "$PACKAGE/usr/bin" "$PACKAGE/usr/share/applications" "$PACKAGE/usr/share/doc/wordstudy-gtk"
-cp -R "$ROOT/wordstudy" "$ROOT/demo_modules" "$DEST/"
+mkdir -p "$PACKAGE/DEBIAN" "$DEST" "$PACKAGE/usr/bin" "$PACKAGE/usr/share/applications" "$PACKAGE/usr/share/doc/wordstudy-gtk" "$PACKAGE/usr/share/icons/hicolor/scalable/apps"
+cp -R "$ROOT/wordstudy" "$DEST/"
 find "$DEST" -name '__pycache__' -type d -prune -exec rm -rf {} +
 cp "$ROOT/README.md" "$ROOT/LICENSE" "$DEST/"
 cp "$ROOT/README.md" "$PACKAGE/usr/share/doc/wordstudy-gtk/README.md"
@@ -31,11 +31,6 @@ cd /usr/share/wordstudy-gtk
 exec /usr/bin/python3 -m wordstudy "$@"
 LAUNCH
 chmod +x "$PACKAGE/usr/bin/wordstudy-gtk"
-cat > "$PACKAGE/usr/bin/wordstudy-gtk-demo" <<'DEMO'
-#!/bin/sh
-cd /usr/share/wordstudy-gtk
-exec /usr/bin/python3 -m wordstudy.sample --bundled --install
-DEMO
-chmod +x "$PACKAGE/usr/bin/wordstudy-gtk-demo"
+cp "$ROOT/packaging/org.wordstudy.WordStudyGTK.svg" "$PACKAGE/usr/share/icons/hicolor/scalable/apps/"
 sed 's|^Exec=.*|Exec=wordstudy-gtk|' "$ROOT/packaging/org.wordstudy.WordStudyGTK.desktop" > "$PACKAGE/usr/share/applications/org.wordstudy.WordStudyGTK.desktop"
 dpkg-deb --build --root-owner-group "$PACKAGE" "$ROOT/../wordstudy-gtk_0.3.0-1_all.deb"
