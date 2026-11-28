@@ -2,6 +2,7 @@
 import io
 import json
 import unittest
+from unittest.mock import patch
 import zipfile
 from wordstudy.module_downloader import parse_registry, DownloadError
 
@@ -33,6 +34,36 @@ class RegistryTests(unittest.TestCase):
         with zipfile.ZipFile(out, "w") as archive:
             archive.writestr("registry.json", json.dumps(self.sample()))
         self.assertEqual(len(parse_registry(out.getvalue())), 3)
+
+    def test_registry_hidden_entries_are_excluded_by_default(self):
+        source = self.sample()
+        source["downloads"].extend([
+            {"abr": "ALT", "fil": "ALT", "lng": "en", "url": ["{mirror}ALT"], "hid": True, "lic": "*"},
+            {"abr": "NKJV", "fil": "NKJV", "lng": "en", "url": ["{mirror}NKJV"], "hid": True, "lic": "*"},
+            {"abr": "AMP", "fil": "AMP", "lng": "en", "url": ["{mirror}AMP"], "hid": True, "lic": "*"},
+            {"abr": "LICENSED", "fil": "LICENSED", "lng": "en",
+             "url": ["{mirror}LICENSED"], "lic": "Attribution required"},
+        ])
+        with patch.dict("os.environ", {"WORDSTUDY_SHOW_HIDDEN_MODULES": "0"}):
+            result = parse_registry(json.dumps(source).encode())
+        names = {item.abbreviation for item in result}
+        self.assertTrue({"ALT", "NKJV", "AMP"}.isdisjoint(names))
+        self.assertIn("LICENSED", names)
+
+    def test_hidden_override_for_testing(self):
+        source = self.sample()
+        source["downloads"].append(
+            {"abr": "AMP", "fil": "AMP", "lng": "en", "url": ["{mirror}AMP"], "hid": True}
+        )
+        payload = json.dumps(source).encode()
+        with patch.dict("os.environ", {"WORDSTUDY_SHOW_HIDDEN_MODULES": "1"}):
+            result = parse_registry(payload)
+            self.assertIn("AMP", {module.abbreviation for module in result})
+        with patch.dict("os.environ", {"WORDSTUDY_SHOW_HIDDEN_MODULES": "0"}):
+            result = parse_registry(payload, include_hidden=True)
+            self.assertIn("AMP", {module.abbreviation for module in result})
+            result = parse_registry(payload, include_hidden=False)
+            self.assertNotIn("AMP", {module.abbreviation for module in result})
 
     def test_invalid_catalog(self):
         with self.assertRaises(DownloadError):
