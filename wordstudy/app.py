@@ -746,7 +746,7 @@ class StudyWindow(Gtk.ApplicationWindow):
         self._put_message(self.bible_view, "WordStudy GTK\n\nImport a MySword or MyBible Bible module to begin.\n\n"
                           "Choose “Import Modules” above and select a .bbl.mybible or .SQLite3 file, or a .gz / .zip archive.\n\n"
                           "You can also import commentaries, dictionaries, and books.\n\n"
-                          "Bundled sample files: demo_modules/ (source) or /usr/share/wordstudy-gtk/demo_modules/ (Debian).")
+                          "Use Download Modules to browse available translations and study resources.")
         self.count_label.set_text("No Bible loaded")
 
     def _make_tags(self, buffer: Gtk.TextBuffer) -> dict[str, Gtk.TextTag]:
