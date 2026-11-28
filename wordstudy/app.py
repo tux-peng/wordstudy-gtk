@@ -706,8 +706,10 @@ class StudyWindow(Gtk.ApplicationWindow):
         if not source_starts or not target_starts:
             return
         source_y = source.get_visible_rect().y
-        value = source.get_iter_at_location(0, max(0, source_y))
-        source_iter = value[0] if isinstance(value, tuple) else value
+        result = source.get_iter_at_location(0, max(0, source_y))
+        source_iter = next((part for part in result if isinstance(part, Gtk.TextIter)), None)
+        if source_iter is None:
+            return
         source_offset = source_iter.get_offset()
         offsets = [offset for _verse, offset in source_starts]
         index = max(0, bisect_right(offsets, source_offset) - 1)
