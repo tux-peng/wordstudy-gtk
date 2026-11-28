@@ -1,6 +1,7 @@
 """MyBible Android module registry reader and safe downloader."""
 from __future__ import annotations
 import io
+import os
 import json
 import re
 import tempfile
@@ -16,6 +17,15 @@ REGISTRY_URL = "http://myb.1gb.ru/registry.zip"
 MAX_REGISTRY = 16 * 1024 * 1024
 MAX_DOWNLOAD = 350 * 1024 * 1024
 TYPE_MAP = {"": "Bible", "commentaries": "Commentary", "dictionary": "Dictionary"}
+
+# Internal testing override, deliberately not exposed in the GTK preferences.
+# The MyBible registry uses 'hid': true to mark entries to omit from public lists.
+SHOW_HIDDEN_ENV = "WORDSTUDY_SHOW_HIDDEN_MODULES"
+
+
+def show_hidden_modules() -> bool:
+    """Allow registry-hidden modules only when explicitly enabled for testing."""
+    return os.environ.get(SHOW_HIDDEN_ENV, "").strip().lower() in ("1", "true", "yes", "on")
 
 class DownloadError(Exception):
     pass
@@ -50,7 +60,7 @@ def _read_url(url: str, limit: int) -> bytes:
     return data
 
 
-def parse_registry(payload: bytes) -> list[CatalogModule]:
+def parse_registry(payload: bytes, *, include_hidden: bool | None = None) -> list[CatalogModule]:
     try:
         if zipfile.is_zipfile(io.BytesIO(payload)):
             with zipfile.ZipFile(io.BytesIO(payload)) as archive:
@@ -71,9 +81,13 @@ def parse_registry(payload: bytes) -> list[CatalogModule]:
     hosts = {host["alias"]: host["path"] for host in data.get("hosts", [])
              if isinstance(host, dict) and isinstance(host.get("alias"), str)
              and isinstance(host.get("path"), str) and "%s" in host["path"]}
+    if include_hidden is None:
+        include_hidden = show_hidden_modules()
     modules = []
     for item in data["downloads"]:
         if not isinstance(item, dict):
+            continue
+        if item.get("hid") is True and not include_hidden:
             continue
         filename = item.get("fil", "")
         abbreviation = str(item.get("abr") or "").replace(" (renamed)", "").strip()
