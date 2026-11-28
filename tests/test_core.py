@@ -11,7 +11,7 @@ from wordstudy.markup import plain_text, styled_spans
 from wordstudy.modules import Library, ModuleError, inspect_module
 from wordstudy.references import MYBIBLE_BOOK_IDS, MYBIBLE_TO_BOOK, Reference, parse_reference
 from wordstudy.preferences import DisplayPreferences, PreferencesStore, compact_module_name
-from wordstudy.sample import create_samples
+from fixtures import create_samples
 from wordstudy.storage import UserData
 
 
