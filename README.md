@@ -1,94 +1,38 @@
 # WordStudy GTK
-Native Linux Bible study application built with GTK 3 and Python. Reads unencrypted MySword and MyBible SQLite modules; it is not a port of theWord, MySword, or MyBible.
+
+Native GTK 3 Bible study application for Linux. Reads unencrypted MySword (`.mybible`) and MyBible (`.SQLite3`) modules.
 
 ## Features
 
-- Read chapters with book navigation, typed references, and optional parallel translations.
-- Browse commentaries, dictionaries (including Strong’s), private notes, and bookmarks.
-- Open study books and journals in the large center window, including MySword map modules (images are read from the module’s `data` table).
-- Display words of Christ in red when marked by a module: MySword `<FR>…<Fr>` or HTML color, or MyBible `<J>…</J>`.
-- Toggle Strong’s and morphology displays; adjust fonts and wrapping in Preferences.
-- Import `.mybible`, `.SQLite3`, `.gz`, and `.zip` files.
-- Browse and download supported MyBible Android registry modules directly from the GTK application.
+- Bible reading, book/chapter navigation, parallel translations, and search
+- Commentaries, dictionaries, Strong's references, study books, maps, notes, and bookmarks
+- Resizable reading panes, map zoom, and configurable fonts, Strong's, and morphology
+- Local module import (`.mybible`, `.SQLite3`, `.zip`, `.gz`) and online module downloaders
 
-## Install with pip or pipx
+## Install
 
-GTK 3 and PyGObject must first be installed with your Linux distribution's
-package manager (they are not bundled in the Python wheel). For Artix/Arch:
+GTK 3 and PyGObject must be provided by your Linux distribution. On Artix/Arch:
 
 ```sh
-sudo pacman -S python python-gobject gtk3 python-pip python-pipx
+sudo pacman -S python python-gobject gtk3 python-pipx
+git clone https://github.com/tux-peng/wordstudy-gtk.git
+cd wordstudy-gtk
+bash install.sh pipx
 ```
 
-From a clone of this repository, use **pipx** (recommended) or a private pip venv:
+Use `bash install.sh pip` instead for a private pip virtual environment. The installer checks GTK dependencies, installs the application, and adds a desktop launcher with the SVG icon. It also accepts `--no-desktop` as the second argument.
 
-```sh
-bash install-pip.sh pipx
-# Alternatively:
-bash install-pip.sh pip
-```
+Launch using `wordstudy-gtk`. For development from the checkout, run `./run.sh`.
 
-The installer checks GTK dependencies and creates an application-menu shortcut. It also installs the scalable WordStudy Bible icon into `~/.local/share/icons/hicolor/scalable/apps/` and references it from the desktop entry at `~/.local/share/applications/org.wordstudy.WordStudyGTK.desktop` (or the corresponding XDG data directory).
-Launch with `wordstudy-gtk` (ensure `~/.local/bin` is in PATH).
-The pip installer uses `~/.local/share/wordstudy-gtk-venv`, not a
-system-wide `pip install`. Both modes expose the distribution's PyGObject
-bindings to the isolated environment via `--system-site-packages`.
+Other distributions: install Python 3, GTK 3, GObject introspection, and Python GObject bindings using your package manager before running `install.sh`.
 
-You can also install directly:
+## Modules
 
-```sh
-pipx install --python /usr/bin/python3 --system-site-packages .
-# Or in an activated venv made with python3 -m venv --system-site-packages:
-python -m pip install .
-```
+Use **Download Modules** to browse MyBible (**Recommended**) or MySword. MySword loads its website only after a language, module type, and **Browse selected** are chosen. The MyBible catalog excludes entries marked `"hid": true` by default. For developer testing only, launch with `WORDSTUDY_SHOW_HIDDEN_MODULES=1 wordstudy-gtk`; this setting is not exposed in the GUI.
 
-## Run
+You can also import compatible modules you already have. Download links may depend on third-party service availability; check each module's license before using it.
 
-Install the dependencies for your distribution, then run `./run.sh` from this directory.
-
-**Debian/Ubuntu**
-
-```sh
-sudo apt install python3 python3-gi gir1.2-gtk-3.0
-./run.sh
-```
-
-**Fedora**
-
-```sh
-sudo dnf install python3 python3-gobject gtk3
-./run.sh
-```
-
-**Arch / Manjaro**
-
-```sh
-sudo pacman -S python python-gobject gtk3
-./run.sh
-```
-
-Install a user-local launcher with `./install-user.sh`.
-
-Install sample modules with:
-
-```sh
-python3 -m wordstudy.sample --install
-```
-
-## Online MyBible Module Downloader
-
-Click **Download Modules** in the header. The **MyBible (Recommended)** tab fetches the Android MyBible module registry. In the **MySword** tab, select a language and a module type (Bible, Book, Dictionary, Map, Commentary, or Journal), then click **Browse selected** to fetch only that category page and filter it by language. Opening MySword does not make any network request. Search, select, and download supported files into the same local library. The default registry URL is editable in the dialog. Only Bible, commentary, and dictionary modules are currently supported. Downloads use the registry-provided mirrors, which may include plain HTTP; only install content from sources you trust. Network access is required. The MySword website currently warns it may be busy and suggests using the Android app; the public pages or download links may become unavailable, in which case manually importing a downloaded file remains supported.
-
-## Where to Get Modules
-
-- Bibles: <https://www.ph4.org/b4_index.php>
-- Bibles, commentaries, dictionaries, books, and map collections: <https://www.mysword.info/>
-
-## Use
-
-Import a Bible (`.bbl.mybible` or `.SQLite3`), then import commentaries, dictionaries, books, or map collections from **Import Modules**. Choose a book topic on the right to open it in the center reader. Select **Bible reader** to return to the chapter view. When an article contains map images, the reader shows **Fit to Window**, **100%**, **−**, and **+** controls. Zoom affects map images, not Bible text.
-
-Modules are stored in `~/.local/share/wordstudy-gtk/modules/`. Notes are stored in `personal.sqlite3`.
+User modules and notes are stored under `~/.local/share/wordstudy-gtk/` by default.
 
 ## Tests
 
@@ -98,4 +42,4 @@ python3 -m unittest discover -s tests -v
 
 ## License
 
-App code is licensed under the [Blue Oak Model License 1.0.0](https://blueoakcouncil.org/license/1.0.0) (`LICENSE`). You are responsible for the terms of any Bible modules you import. Demo excerpts are illustrative only.es, dictionaries, books, and map collections: <https://www.mysword.info/>
+[Blue Oak Model License 1.0.0](LICENSE). Third-party Bible and study modules have their own licenses.
