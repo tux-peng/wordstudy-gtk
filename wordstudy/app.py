@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 import sqlite3
 from typing import Callable
 
@@ -114,6 +115,8 @@ class StudyWindow(Gtk.ApplicationWindow):
         self._loaded_note_ref: Reference | None = None
         self._link_tags: dict[Gtk.TextTag, str] = {}
         self._verse_tags: dict[Gtk.TextTag, Reference] = {}
+        self._verse_offsets: dict[Gtk.TextView, list[tuple[int, int]]] = {}
+        self._syncing_parallel_scroll = False
         self._hit_rows: list[Hit] = []
         self._map_zoom: float | None = None  # None means fit
         self._map_article: str | None = None
@@ -201,6 +204,13 @@ class StudyWindow(Gtk.ApplicationWindow):
         self.parallel_combo.set_size_request(115, -1)
         self.parallel_combo.connect("changed", self._on_parallel_changed)
         search_row.pack_start(self.parallel_combo, False, False, 0)
+        self.sync_scroll_check = Gtk.CheckButton.new_with_label("Sync scroll")
+        self.sync_scroll_check.set_tooltip_text(
+            "Keep parallel translations aligned by verse while scrolling either column")
+        self.sync_scroll_check.set_active(True)
+        self.sync_scroll_check.set_sensitive(False)
+        self.sync_scroll_check.connect("toggled", self._on_sync_scroll_toggled)
+        search_row.pack_start(self.sync_scroll_check, False, False, 0)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text("Search Bible or library")
         self.search_entry.set_hexpand(True)
@@ -292,6 +302,10 @@ class StudyWindow(Gtk.ApplicationWindow):
         self.parallel_scroller = _scroll(self.parallel_view)
         self.parallel_scroller.get_style_context().add_class("biblescroll")
         self.reader_box.pack_start(self.parallel_scroller, True, True, 0)
+        self.primary_scroller.get_vadjustment().connect(
+            "value-changed", self._on_parallel_scroll, self.bible_view, self.parallel_view)
+        self.parallel_scroller.get_vadjustment().connect(
+            "value-changed", self._on_parallel_scroll, self.parallel_view, self.bible_view)
         self.book_reader_view = _view(css_class="bibleview")
         self.book_reader_view.connect("button-release-event", self._on_text_click)
         self.book_reader_scroller = _scroll(self.book_reader_view)
@@ -578,6 +592,7 @@ class StudyWindow(Gtk.ApplicationWindow):
             self.parallel_combo.set_active(0)
         self.parallel_bible = self._module_from_combo(self.parallel_combo, bibles)
         self.parallel_toggle.set_sensitive(len(bibles) > 1)
+        self.sync_scroll_check.set_sensitive(len(bibles) > 1 and self.parallel_toggle.get_active())
         if len(bibles) < 2:
             self.parallel_toggle.set_active(False)
         self._changing = False
@@ -659,8 +674,72 @@ class StudyWindow(Gtk.ApplicationWindow):
 
     def _toggle_parallel(self, toggle: Gtk.ToggleButton) -> None:
         if not self._changing:
-            self.parallel_scroller.set_visible(toggle.get_active() and self.parallel_bible is not None)
+            enabled = toggle.get_active() and self.parallel_bible is not None
+            self.parallel_scroller.set_visible(enabled)
+            self.sync_scroll_check.set_sensitive(enabled)
             self._render_bible()
+            if enabled and self.sync_scroll_check.get_active():
+                GLib.idle_add(self._align_parallel_at_primary)
+
+    def _on_sync_scroll_toggled(self, button: Gtk.CheckButton) -> None:
+        if button.get_active() and self.parallel_toggle.get_active():
+            GLib.idle_add(self._align_parallel_at_primary)
+
+    def _align_parallel_at_primary(self) -> bool:
+        if self.sync_scroll_check.get_active() and self.parallel_scroller.get_visible():
+            self._sync_visible_verse(self.bible_view, self.parallel_view)
+        return False
+
+    def _on_parallel_scroll(self, adjustment: Gtk.Adjustment,
+                            source: Gtk.TextView, target: Gtk.TextView) -> None:
+        if self._syncing_parallel_scroll or not self.sync_scroll_check.get_active():
+            return
+        if not self.parallel_toggle.get_active() or not self.parallel_scroller.get_visible():
+            return
+        self._sync_visible_verse(source, target)
+
+    def _sync_visible_verse(self, source: Gtk.TextView, target: Gtk.TextView) -> None:
+        """Align the top visible verse of the other translation, including
+        progress within that verse. Unequal verse lengths stay synchronized."""
+        source_starts = self._verse_offsets.get(source, [])
+        target_starts = self._verse_offsets.get(target, [])
+        if not source_starts or not target_starts:
+            return
+        source_y = source.get_visible_rect().y
+        result = source.get_iter_at_location(0, max(0, source_y))
+        source_iter = next((part for part in result if isinstance(part, Gtk.TextIter)), None)
+        if source_iter is None:
+            return
+        source_offset = source_iter.get_offset()
+        offsets = [offset for _verse, offset in source_starts]
+        index = max(0, bisect_right(offsets, source_offset) - 1)
+        verse, offset = source_starts[index]
+        following = source_starts[index + 1][1] if index + 1 < len(source_starts) else source.get_buffer().get_char_count()
+        source_start_y = source.get_iter_location(
+            source.get_buffer().get_iter_at_offset(offset)).y
+        source_end_y = source.get_iter_location(
+            source.get_buffer().get_iter_at_offset(following)).y
+        fraction = max(0.0, min(1.0, (source_y - source_start_y) /
+                                max(1, source_end_y - source_start_y)))
+        target_verses = [number for number, _offset in target_starts]
+        # Some translations omit or combine verses; use the closest available.
+        selected = min(range(len(target_verses)), key=lambda i: abs(target_verses[i] - verse))
+        target_start = target_starts[selected][1]
+        target_end = (target_starts[selected + 1][1]
+                      if selected + 1 < len(target_starts) else target.get_buffer().get_char_count())
+        start_y = target.get_iter_location(target.get_buffer().get_iter_at_offset(target_start)).y
+        end_y = target.get_iter_location(target.get_buffer().get_iter_at_offset(target_end)).y
+        scroll = target.get_parent().get_vadjustment()
+        desired = start_y + fraction * max(0, end_y - start_y)
+        maximum = max(scroll.get_lower(), scroll.get_upper() - scroll.get_page_size())
+        desired = max(scroll.get_lower(), min(maximum, desired))
+        if abs(scroll.get_value() - desired) < 1:
+            return
+        self._syncing_parallel_scroll = True
+        try:
+            scroll.set_value(desired)
+        finally:
+            self._syncing_parallel_scroll = False
 
     def _on_red_letter_toggled(self, button: Gtk.CheckButton) -> None:
         if self._changing:
@@ -828,6 +907,8 @@ class StudyWindow(Gtk.ApplicationWindow):
             if self.parallel_toggle.get_active() and self.parallel_bible:
                 pverses = self.library.verses(self.parallel_bible, self.current_ref.book, self.current_ref.chapter)
                 self._render_translation(self.parallel_view, self.parallel_bible, pverses)
+                if self.sync_scroll_check.get_active():
+                    GLib.idle_add(self._align_parallel_at_primary)
             self._set_translation_title(
                 f"{BOOKS[self.current_ref.book-1]} {self.current_ref.chapter}  ·  {self.current_bible.label}"
             )
@@ -847,8 +928,10 @@ class StudyWindow(Gtk.ApplicationWindow):
             view.set_direction(Gtk.TextDirection.LTR)
         if not verses:
             self._append(buffer, "\nNo verses for this chapter in this translation.")
+        starts: list[tuple[int, int]] = []
         for verse in verses:
             start = buffer.get_end_iter().get_offset()
+            starts.append((verse.ref.verse, start))
             self._append(buffer, f"{verse.ref.verse}  ", [tagset["number"]])
             self._append_markup(buffer, verse.raw, tagset, bible=True,
                                 module=module, book=verse.ref.book)
@@ -860,6 +943,8 @@ class StudyWindow(Gtk.ApplicationWindow):
                 buffer.apply_tag(tagset["selected"], buffer.get_iter_at_offset(start),
                                  buffer.get_iter_at_offset(min(start + len(str(verse.ref.verse)), buffer.get_char_count())))
         view.set_buffer(buffer)
+        # Verse start offsets let scrolling align by reference rather than pixel ratio.
+        self._verse_offsets[view] = starts
 
     def _display_hits(self, view: Gtk.TextView, hits: list[Hit], placeholder: str) -> None:
         if not hits:

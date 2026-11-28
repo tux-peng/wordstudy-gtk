@@ -4,7 +4,7 @@ Native GTK 3 Bible study application for Linux. Reads unencrypted MySword (`.myb
 
 ## Features
 
-- Bible reading, book/chapter navigation, parallel translations, and search
+- Bible reading, book/chapter navigation, parallel translations with optional verse-by-verse synchronized scrolling, and search
 - Commentaries, dictionaries, Strong's references, study books, maps, notes, and bookmarks
 - Resizable reading panes, map zoom, and configurable fonts, Strong's, and morphology
 - Local module import (`.mybible`, `.SQLite3`, `.zip`, `.gz`) and online module downloaders
