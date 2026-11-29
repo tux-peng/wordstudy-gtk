@@ -1,0 +1,45 @@
+name: Windows PyInstaller bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'wordstudy/**'
+      - 'packaging/windows*'
+      - 'packaging/wordstudy-windows.spec'
+      - 'tests/**'
+      - '.github/workflows/windows-pyinstaller.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-bundle:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-gdk-pixbuf2
+            mingw-w64-ucrt-x86_64-pyinstaller
+      - name: Build portable application and run unit tests
+        run: bash packaging/build-windows.sh
+      - name: Check bundled imports
+        run: ./dist/WordStudyGTK/WordStudyGTK.exe --check-runtime
+      - name: Upload Windows ZIP contents
+        uses: actions/upload-artifact@v4
+        with:
+          name: WordStudyGTK-Windows-x64
+          path: dist/WordStudyGTK/
+          if-no-files-found: error
+          retention-days: 30
