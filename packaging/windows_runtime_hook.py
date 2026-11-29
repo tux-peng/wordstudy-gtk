@@ -26,9 +26,9 @@ if sys.platform == "win32" and getattr(sys, "frozen", False):
         if cache.is_file():
             data = cache.read_text(encoding="utf-8", errors="replace")
             def local_loader(match):
-                path = loaders / match.group(1).replace("\\\\", "/").split("/")[-1]
+                path = loaders / match.group(1).replace("\\", "/").split("/")[-1]
                 return '"' + path.as_posix() + '"' if path.is_file() else match.group(0)
-            data = re.sub(r'^"([^"\\n]+[.]dll)"', local_loader, data, flags=re.MULTILINE | re.IGNORECASE)
+            data = re.sub(r'^"([^"\n]+[.]dll)"', local_loader, data, flags=re.MULTILINE | re.IGNORECASE)
             cache_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "WordStudyGTK" / "cache"
             try:
                 cache_dir.mkdir(parents=True, exist_ok=True)
