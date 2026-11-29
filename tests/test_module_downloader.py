@@ -29,6 +29,20 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(next(m for m in result if m.abbreviation == "KJV").urls,
                          ("https://example.org/KJV.SQLite3",))
 
+    def test_sqlite3_suffix_does_not_make_non_bible_module_a_bible(self):
+        source = self.sample()
+        source["downloads"].extend([
+            {"abr": "PLAN", "fil": "PLAN.plan.SQLite3",
+             "url": ["{mirror}PLAN.plan.SQLite3"]},
+            {"abr": "BOOK", "fil": "BOOK.book.SQLite3",
+             "url": ["{mirror}BOOK.book.SQLite3"]},
+            {"abr": "DEV", "fil": "DEV.devotions.SQLite3",
+             "url": ["{mirror}DEV.devotions.SQLite3"]},
+        ])
+        names = {item.abbreviation for item in parse_registry(json.dumps(source).encode())}
+        self.assertIn("KJV", names)
+        self.assertTrue({"PLAN", "BOOK", "DEV", "UNSUPPORTED"}.isdisjoint(names))
+
     def test_zipped_catalog(self):
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w") as archive:
