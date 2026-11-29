@@ -4,7 +4,7 @@ import os
 
 from PyInstaller.utils.hooks import collect_submodules
 
-root = Path(SPECPATH).resolve()
+root = Path(SPECPATH).resolve().parent
 prefix = Path(os.environ.get("MSYSTEM_PREFIX", "C:/msys64/ucrt64"))
 if not (prefix / "bin" / "libgtk-3-0.dll").exists():
     raise SystemExit("Run PyInstaller from MSYS2 UCRT64 with GTK 3 installed")
