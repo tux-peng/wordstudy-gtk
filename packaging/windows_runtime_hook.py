@@ -20,6 +20,7 @@ if sys.platform == "win32" and getattr(sys, "frozen", False):
     if loaders.is_dir():
         os.environ["GDK_PIXBUF_MODULEDIR"] = str(loaders)
     # Prefer the bundled DLLs to the user's own MSYS2 or system libraries.
+    _dll_directory_handles = []
     for folder in (base, base / "bin"):
         if folder.is_dir():
-            os.add_dll_directory(str(folder))
+            _dll_directory_handles.append(os.add_dll_directory(str(folder)))
