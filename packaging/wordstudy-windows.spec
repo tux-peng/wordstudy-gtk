@@ -1,11 +1,12 @@
 """Build the GTK 3 WordStudy desktop app on Windows under MSYS2 UCRT64."""
 from pathlib import Path
 import os
+import sys
 
 from PyInstaller.utils.hooks import collect_submodules
 
 root = Path(SPECPATH).resolve().parent
-prefix = Path(os.environ.get("MSYSTEM_PREFIX", "C:/msys64/ucrt64"))
+prefix = Path(sys.prefix)  # MSYS2 UCRT64 Python installation root
 if not (prefix / "bin" / "libgtk-3-0.dll").exists():
     raise SystemExit("Run PyInstaller from MSYS2 UCRT64 with GTK 3 installed")
 
