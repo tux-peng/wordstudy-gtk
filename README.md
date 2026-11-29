@@ -26,6 +26,34 @@ Launch using `wordstudy-gtk`. For development from the checkout, run `./run.sh`.
 
 Other distributions: install Python 3, GTK 3, GObject introspection, and Python GObject bindings using your package manager before running `install.sh`.
 
+## Windows portable build (PyInstaller)
+
+The Windows ZIP is built **natively on Windows** using MSYS2 UCRT64, GTK 3,
+PyGObject and PyInstaller. The Linux `install.sh` does not create Windows
+executables.
+
+For automated builds, open **Actions → Windows PyInstaller bundle → Run
+workflow**, select `feature/windows-pyinstaller`, and download the
+`WordStudyGTK-Windows-x64` artifact when the workflow succeeds.
+Extract the complete ZIP and run `WordStudyGTK.exe`; keep its `_internal`
+folder next to the executable. This is a portable, unsigned build, not an
+MSI or Microsoft Store installer.
+
+To build locally, open the **MSYS2 UCRT64** shell on Windows, then:
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-python \
+  mingw-w64-ucrt-x86_64-python-gobject \
+  mingw-w64-ucrt-x86_64-gtk3 \
+  mingw-w64-ucrt-x86_64-gdk-pixbuf2 \
+  mingw-w64-ucrt-x86_64-pyinstaller
+bash packaging/build-windows.sh
+```
+
+The output is `dist/WordStudyGTK/`. Windows Bible modules and notes are
+stored under `%LOCALAPPDATA%\\WordStudyGTK` and are not written into the
+frozen application directory.
+
 ## Modules
 
 Use **Download Modules** to browse MyBible (**Recommended**) or MySword. MySword loads its website only after a language, module type, and **Browse selected** are chosen. The MyBible catalog excludes entries marked `"hid": true` by default. For developer testing only, launch with `WORDSTUDY_SHOW_HIDDEN_MODULES=1 wordstudy-gtk`; this setting is not exposed in the GUI.

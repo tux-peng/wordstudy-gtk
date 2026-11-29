@@ -207,7 +207,15 @@ def inspect_module(path: str | Path) -> Module:
 
 class Library:
     def __init__(self, data_dir: str | Path | None = None):
-        root = data_dir or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "wordstudy-gtk"
+        # Keep per-user libraries writable outside a frozen application bundle.
+        if data_dir is None:
+            if os.name == "nt":
+                base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+                root = base / "WordStudyGTK"
+            else:
+                root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "wordstudy-gtk"
+        else:
+            root = Path(data_dir)
         self.data_dir = Path(root)
         self.module_dir = self.data_dir / "modules"
         self.module_dir.mkdir(parents=True, exist_ok=True)

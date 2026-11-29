@@ -100,7 +100,9 @@ def parse_registry(payload: bytes, *, include_hidden: bool | None = None) -> lis
             kind = "Commentary"
         elif lower.endswith(".dictionary"):
             kind = "Dictionary"
-        elif "." not in filename or lower.endswith(".sqlite3"):
+        elif "." not in filename or (lower.endswith(".sqlite3") and lower.count(".") == 1):
+            # A plain .SQLite3 filename can be a Bible, but category-suffixed
+            # modules such as .book.SQLite3 are not Bible translations.
             kind = "Bible"
         else:
             # Plans, devotions, bundles, cross-references, etc. aren't yet supported.
