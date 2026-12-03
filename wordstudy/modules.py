@@ -239,6 +239,26 @@ class Library:
     def by_kind(self, kind: str) -> list[Module]:
         return [m for m in self.installed if m.kind == kind]
 
+    def uninstall_module(self, module: Module) -> None:
+        """Delete one library-managed module; never touch personal user data.
+
+        Refuse arbitrary paths, stale selections and non-module files.  The
+        installed list is the authority, not a filename supplied by the UI.
+        """
+        root = self.module_dir.resolve()
+        path = Path(module.path)
+        if module not in self.installed or path == root or root not in path.parents:
+            raise ModuleError("Module is not installed in this WordStudy library")
+        if path.is_symlink() or not path.is_file() or not path.name.lower().endswith((".mybible", ".sqlite3")):
+            raise ModuleError("Module file is missing or is not a regular installed module")
+        try:
+            path.unlink()
+        except OSError as exc:
+            raise ModuleError(f"Could not uninstall {module.abbreviation}: {exc}") from exc
+        finally:
+            # Never delete the module directory, user notes, or preferences.
+            self.refresh()
+
     def import_file(self, filename: str | Path) -> list[Module]:
         """Import MySword/MyBible SQLite files, gzip, or zip, validating each."""
         path = Path(filename)

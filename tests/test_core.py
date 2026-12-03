@@ -97,6 +97,42 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(len(self.library.installed), 5)
         self.assertEqual(self.library.by_kind("bbl")[0].abbreviation, "DemoBible")
 
+    def test_uninstall_one_module_keeps_others_and_personal_data(self):
+        bible = self.library.import_file(self.samples[0])[0]
+        dictionary = self.library.import_file(self.samples[2])[0]
+        personal = self.library.data_dir / "personal.sqlite3"
+        personal.write_bytes(b"personal data remains")
+        preferences = self.library.data_dir / "preferences.json"
+        preferences.write_text('{"bible_font":"Sans 14"}', encoding="utf-8")
+
+        self.library.uninstall_module(bible)
+        self.assertFalse(bible.path.exists())
+        self.assertTrue(dictionary.path.is_file())
+        self.assertEqual([module.kind for module in self.library.installed], ["dct"])
+        self.assertEqual(personal.read_bytes(), b"personal data remains")
+        self.assertIn("bible_font", preferences.read_text(encoding="utf-8"))
+        with self.assertRaises(ModuleError):
+            self.library.uninstall_module(bible)
+
+    def test_uninstall_rejects_unmanaged_modules(self):
+        sample = inspect_module(self.samples[0])
+        with self.assertRaises(ModuleError):
+            self.library.uninstall_module(sample)
+        self.assertTrue(self.samples[0].exists())
+        second_library = Library(self.root / "second-user")
+        second_bible = second_library.import_file(self.samples[0])[0]
+        with self.assertRaises(ModuleError):
+            self.library.uninstall_module(second_bible)
+        self.assertTrue(second_bible.path.exists())
+
+    def test_uninstall_rejects_missing_module_file(self):
+        bible = self.library.import_file(self.samples[0])[0]
+        bible.path.unlink()
+        with self.assertRaises(ModuleError):
+            self.library.uninstall_module(bible)
+        self.library.refresh()
+        self.assertFalse(self.library.installed)
+
     def test_bible_navigation_search(self):
         bible = self.library.import_file(self.samples[0])[0]
         self.assertEqual(self.library.books(bible), [1, 19, 43, 45])
