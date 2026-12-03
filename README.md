@@ -56,7 +56,7 @@ frozen application directory.
 
 ## Modules
 
-Use **Download Modules** to browse MyBible (**Recommended**) or MySword. MySword loads its website only after a language, module type, and **Browse selected** are chosen. The MyBible catalog excludes entries marked `"hid": true` by default. For developer testing only, launch with `WORDSTUDY_SHOW_HIDDEN_MODULES=1 wordstudy-gtk`; this setting is not exposed in the GUI.
+Use **Download Modules** to browse MyBible (**Recommended**) or MySword. The **Installed / Uninstall** tab lists locally installed modules from either source; select one or more modules and confirm **Uninstall** to delete their module files. Personal notes, bookmarks and preferences are not removed. MySword loads its website only after a language, module type, and **Browse selected** are chosen. The MyBible catalog excludes entries marked `"hid": true` by default. For developer testing only, launch with `WORDSTUDY_SHOW_HIDDEN_MODULES=1 wordstudy-gtk`; this setting is not exposed in the GUI.
 
 You can also import compatible modules you already have. Download links may depend on third-party service availability; check each module's license before using it.
 
