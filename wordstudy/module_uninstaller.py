@@ -128,6 +128,9 @@ class InstalledModulesTab(Gtk.Box):
 
         if removed:
             app._populate_modules()
+            app.parallel_scroller.set_visible(
+                app.parallel_toggle.get_active() and app.parallel_bible is not None
+            )
             if previous_book in removed or app.current_bible is None:
                 app._show_bible_reader()
             if app.current_bible:
