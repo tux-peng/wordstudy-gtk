@@ -4,6 +4,7 @@ import threading
 from gi.repository import GLib, Gtk
 from .module_downloader import REGISTRY_URL, fetch_catalog, install_module
 from .mysword_tab import MySwordTab
+from .module_uninstaller import InstalledModulesTab
 
 # The Android registry uses ISO codes (e.g. ACV has lng="en"), not
 # display names. Keep the original code for filtering and show a readable label.
@@ -26,7 +27,7 @@ def language_label(code):
 
 class ModuleBrowser(Gtk.Dialog):
     def __init__(self, parent):
-        super().__init__(title="Download MyBible Modules", transient_for=parent)
+        super().__init__(title="Download / Manage Modules", transient_for=parent)
         self.set_default_size(900, 600)
         self.add_button("Close", Gtk.ResponseType.CLOSE)
         self.connect("response", lambda *_: self.destroy())
@@ -97,13 +98,17 @@ class ModuleBrowser(Gtk.Dialog):
         bottom.pack_end(self.download_button, False, False, 0)
         self.mysword_tab = MySwordTab(parent)
         notebook.append_page(self.mysword_tab, Gtk.Label(label="MySword"))
+        self.installed_tab = InstalledModulesTab(parent)
+        notebook.append_page(self.installed_tab, Gtk.Label(label="Installed / Uninstall"))
         notebook.connect("switch-page", self._on_page_changed)
         self.show_all()
         self.refresh()
 
     def _on_page_changed(self, notebook, page, index):
-        # MySword only connects after selecting a language/type and clicking Browse.
-        pass
+        # Refresh the local list when returning to the uninstaller.
+        # MySword only fetches when its Browse button is explicitly pressed.
+        if page is self.installed_tab:
+            self.installed_tab.refresh()
 
     def set_busy(self, value):
         self.busy = value
