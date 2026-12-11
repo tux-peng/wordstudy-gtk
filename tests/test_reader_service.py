@@ -61,7 +61,7 @@ class ReaderSessionTests(unittest.TestCase):
     def test_wx_entrypoints_parse_without_optional_toolkit(self):
         # Ensures CI can validate syntax before wxPython is installed.
         root = Path(__file__).resolve().parent.parent / "wordstudy"
-        for filename in ("wx_app.py", "wx_main.py", "reader_service.py"):
+        for filename in ("wx_app.py", "wx_book_view.py", "wx_main.py", "reader_service.py"):
             with self.subTest(filename=filename):
                 ast.parse((root / filename).read_text(encoding="utf-8"))
 
