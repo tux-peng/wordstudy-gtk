@@ -806,6 +806,13 @@ def main() -> int:
         assert "Books / Maps" not in [
             frame.study.GetPageText(i) for i in range(frame.study.GetPageCount())
         ]
+        # The Genesis–Revelation navigation must be parented inside the
+        # Bible page so it disappears entirely when viewing Books / Maps.
+        assert frame.bible_nav_split.GetParent() is frame.bible_page
+        assert frame.book_list.GetParent().GetParent() is frame.bible_nav_split
+        assert frame.book_choice.GetParent() is frame.main_tabs.GetPage(1)
+        # Dictionary selector occupies its own row above the search input.
+        assert frame.dictionary_term.GetPosition().y > frame.dictionary_choice.GetPosition().y
         frame.main_tabs.SetSelection(1)
         app.Yield()
         frame.main_tabs.SetSelection(0)
