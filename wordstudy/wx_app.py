@@ -738,7 +738,13 @@ class MapWindow(wx.Dialog):
 
 
 def main() -> int:
+    import sys
     app = wx.App(False)
-    WordStudyWxFrame()
+    frame = WordStudyWxFrame()
+    if "--check-runtime" in sys.argv:
+        # Display-backed smoke test for CI, no interactive main loop.
+        app.Yield()
+        frame.Destroy()
+        return 0
     app.MainLoop()
     return 0
