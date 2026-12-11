@@ -138,39 +138,57 @@ class WordStudyWxFrame(wx.Frame):
         manage = wx.Button(panel, label="Manage")
         controls.Add(manage, 0)
 
-        outer = wx.SplitterWindow(panel, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
-        outer.SetMinimumPaneSize(125)
-        root.Add(outer, 1, wx.EXPAND)
-        left = wx.Panel(outer)
-        sidebar = wx.BoxSizer(wx.VERTICAL)
-        left.SetSizer(sidebar)
-        sidebar.Add(wx.StaticText(left, label="BOOKS"), 0, wx.ALL, 8)
-        self.book_list = wx.ListBox(left)
-        sidebar.Add(self.book_list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
-        chapters = wx.BoxSizer(wx.HORIZONTAL)
-        sidebar.Add(chapters, 0, wx.ALL | wx.EXPAND, 8)
-        chapters.Add(wx.StaticText(left, label="Chapter"), 1, wx.ALIGN_CENTER_VERTICAL)
-        self.chapter_spin = wx.SpinCtrl(left, min=1, max=150, initial=1, size=(80, -1))
-        chapters.Add(self.chapter_spin, 0)
-
-        right = wx.SplitterWindow(outer, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
+        # The study notebook stays at the right of BOTH main tabs.
+        # Bible book/chapter navigation belongs only to the Bible tab, not
+        # to the Books / Maps article reader.
+        right = wx.SplitterWindow(panel, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
         right.SetMinimumPaneSize(225)
-        outer.SplitVertically(left, right, 190)
-        # The main reading area has two tabs: Bible and Books / Maps.
-        # Study tools remain in the narrower notebook on the right.
+        root.Add(right, 1, wx.EXPAND)
+
         self.main_tabs = wx.Notebook(right)
         bible_page = wx.Panel(self.main_tabs)
+        self.bible_page = bible_page
         self.main_tabs.AddPage(bible_page, "Bible", select=True)
         bible_layout = wx.BoxSizer(wx.VERTICAL)
         bible_page.SetSizer(bible_layout)
-        self.chapter_title = wx.StaticText(bible_page, label="Import a Bible module to start")
-        bible_layout.Add(self.chapter_title, 0, wx.ALL, 8)
-        self.reader_split = wx.SplitterWindow(bible_page, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
+
+        self.bible_nav_split = wx.SplitterWindow(
+            bible_page, style=wx.SP_LIVE_UPDATE | wx.SP_3D
+        )
+        self.bible_nav_split.SetMinimumPaneSize(125)
+        bible_layout.Add(self.bible_nav_split, 1, wx.EXPAND)
+
+        nav_panel = wx.Panel(self.bible_nav_split)
+        sidebar = wx.BoxSizer(wx.VERTICAL)
+        nav_panel.SetSizer(sidebar)
+        sidebar.Add(wx.StaticText(nav_panel, label="BOOKS"), 0, wx.ALL, 8)
+        self.book_list = wx.ListBox(nav_panel)
+        sidebar.Add(self.book_list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        chapters = wx.BoxSizer(wx.HORIZONTAL)
+        sidebar.Add(chapters, 0, wx.ALL | wx.EXPAND, 8)
+        chapters.Add(wx.StaticText(nav_panel, label="Chapter"),
+                     1, wx.ALIGN_CENTER_VERTICAL)
+        self.chapter_spin = wx.SpinCtrl(
+            nav_panel, min=1, max=150, initial=1, size=(80, -1)
+        )
+        chapters.Add(self.chapter_spin, 0)
+
+        reader_panel = wx.Panel(self.bible_nav_split)
+        reader_layout = wx.BoxSizer(wx.VERTICAL)
+        reader_panel.SetSizer(reader_layout)
+        self.chapter_title = wx.StaticText(
+            reader_panel, label="Import a Bible module to start"
+        )
+        reader_layout.Add(self.chapter_title, 0, wx.ALL, 8)
+        self.reader_split = wx.SplitterWindow(
+            reader_panel, style=wx.SP_LIVE_UPDATE | wx.SP_3D
+        )
         self.reader_split.SetMinimumPaneSize(100)
-        bible_layout.Add(self.reader_split, 1, wx.EXPAND)
+        reader_layout.Add(self.reader_split, 1, wx.EXPAND)
         self.primary_view = make_reader(self.reader_split)
         self.parallel_view = make_reader(self.reader_split)
         self.reader_split.Initialize(self.primary_view)
+        self.bible_nav_split.SplitVertically(nav_panel, reader_panel, 190)
 
         self._build_books_tab()
 
@@ -241,14 +259,16 @@ class WordStudyWxFrame(wx.Frame):
         layout.Add(self.commentary_view, 1, wx.EXPAND)
 
         page, layout = self._study_page("Dictionary")
-        row = wx.BoxSizer(wx.HORIZONTAL)
-        layout.Add(row, 0, wx.EXPAND | wx.ALL, 5)
+        # Stack the module selector above the lookup row: the study pane
+        # is narrow and neither input should be squeezed to a few pixels.
         self.dictionary_choice = wx.Choice(page)
-        row.Add(self.dictionary_choice, 1, wx.RIGHT, 4)
+        layout.Add(self.dictionary_choice, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 5)
+        lookup_row = wx.BoxSizer(wx.HORIZONTAL)
+        layout.Add(lookup_row, 0, wx.EXPAND | wx.ALL, 5)
         self.dictionary_term = wx.TextCtrl(page, style=wx.TE_PROCESS_ENTER)
-        row.Add(self.dictionary_term, 1, wx.RIGHT, 4)
+        lookup_row.Add(self.dictionary_term, 1, wx.EXPAND | wx.RIGHT, 5)
         lookup = wx.Button(page, label="Look up")
-        row.Add(lookup)
+        lookup_row.Add(lookup, 0)
         self.dictionary_view = make_reader(page)
         layout.Add(self.dictionary_view, 1, wx.EXPAND)
 
