@@ -12,8 +12,12 @@ license = {file = "LICENSE"}
 authors = [{name = "WordStudy GTK contributors"}]
 dependencies = []
 
+[project.optional-dependencies]
+wx = ["wxPython>=4.2"]
+
 [project.scripts]
 wordstudy-gtk = "wordstudy.__main__:main"
+wordstudy-wx = "wordstudy.wx_main:main"
 
 [tool.setuptools.packages.find]
 include = ["wordstudy*"]
