@@ -827,6 +827,35 @@ def main() -> int:
         assert not frame.reader_split.IsSplit()
         assert not frame.parallel_view.IsShown()
         assert isinstance(frame.article_view, BookArticleView)
+
+        # Exercise actual inline-image decoding and memory-backed wxHTML.
+        from base64 import b64decode
+        from .markup import Span
+        sample_png = b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAACAAAAASCAIAAAC1qksF"
+            "AAAAH0lEQVR4nGMIaj1DU8QwasGoBaMWjFowasGoBfSwAACdZK7uIuotkwAAAABJRU5ErkJggg=="
+        )
+        frame.article_view.show_article(
+            "Preview image", [Span("Before image."), Span("", image="preview.png"),
+                              Span("After image.")],
+            lambda name: sample_png if name == "preview.png" else None,
+        )
+        assert '<img src="memory:' in frame.article_view._article_html
+        assert len(frame.article_view._files) == 1
+
+        # An unsplit second pane must remain hidden; toggling it should
+        # reveal it only while split, with no startup overlay.
+        previous_parallel = frame.session.parallel_bible
+        frame.session.parallel_bible = object()  # UI-only smoke sentinel
+        frame.parallel_toggle.SetValue(True)
+        frame.adjust_parallel()
+        assert frame.reader_split.IsSplit()
+        assert frame.parallel_view.IsShown()
+        frame.parallel_toggle.SetValue(False)
+        frame.adjust_parallel()
+        assert not frame.reader_split.IsSplit()
+        assert not frame.parallel_view.IsShown()
+        frame.session.parallel_bible = previous_parallel
         frame.main_tabs.SetSelection(1)
         app.Yield()
         frame.main_tabs.SetSelection(0)
