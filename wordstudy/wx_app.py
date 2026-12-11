@@ -778,7 +778,17 @@ def main() -> int:
     app = wx.App(False)
     frame = WordStudyWxFrame()
     if "--check-runtime" in sys.argv:
-        # Display-backed smoke test for CI, no interactive main loop.
+        # Display-backed smoke test for the central Bible/Books tab layout.
+        app.Yield()
+        assert [frame.main_tabs.GetPageText(i) for i in range(frame.main_tabs.GetPageCount())] == [
+            "Bible", "Books / Maps"
+        ]
+        assert "Books / Maps" not in [
+            frame.study.GetPageText(i) for i in range(frame.study.GetPageCount())
+        ]
+        frame.main_tabs.SetSelection(1)
+        app.Yield()
+        frame.main_tabs.SetSelection(0)
         app.Yield()
         frame.Destroy()
         return 0
