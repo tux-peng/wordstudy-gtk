@@ -26,6 +26,41 @@ Launch using `wordstudy-gtk`. For development from the checkout, run `./run.sh`.
 
 Other distributions: install Python 3, GTK 3, GObject introspection, and Python GObject bindings using your package manager before running `install.sh`.
 
+## Experimental wxPython frontend
+
+Development branch: `feature/wxpython-migration`. The existing GTK application
+remains the default and is **not** removed. Both interfaces share the same
+SQLite modules, Bible/markup parsers, saved notes, bookmarks, and preferences.
+
+wxPython uses the [wxWindows Library Licence](https://www.wxpython.org/pages/license/)
+(LGPL-style with a linking exception). That does **not** require changing the
+WordStudy application code's Blue Oak Model License; wxPython/wxWidgets and
+other bundled dependencies retain their own licences and notices. On Linux,
+wxPython normally uses wxGTK (GTK under wxWidgets, **not PyGObject**).
+
+The preview currently offers: book/chapter/reference navigation, Bible and
+parallel translation selection, optional **verse-aligned** scrolling, formatted
+red-letter and Strong's text, commentary and dictionary lookups, study books,
+image/map previews with fit/100%/zoom, local module import/uninstall, Bible or
+library search, and shared notes/bookmarks.
+
+**Not yet migrated:** online MyBible/MySword download dialogs, full rich-text
+hyperlink activation, font/wrapping preferences UI, and a wx-native Windows
+PyInstaller build. The existing Windows workflow still builds the GTK version.
+
+On Artix/Arch (using the distro's Python and wxPython):
+
+```sh
+sudo pacman -S python-wxpython wxwidgets-gtk3
+python -m wordstudy.wx_main
+```
+
+After installing the project using `bash install.sh pipx`, the preview command
+is `wordstudy-wx`; the pipx environment uses `--system-site-packages` to see
+the distro-provided wxPython. For Windows/macOS development with available
+wxPython wheels, use `python -m pip install '.[wx]'`, then
+`python -m wordstudy.wx_main`.
+
 ## Windows portable build (PyInstaller)
 
 The Windows ZIP is built **natively on Windows** using MSYS2 UCRT64, GTK 3,
