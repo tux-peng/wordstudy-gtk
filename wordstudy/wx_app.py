@@ -11,6 +11,7 @@ import wx
 import wx.stc as stc
 
 from .markup import plain_text, styled_spans
+from .wx_book_view import BookArticleView
 from .modules import Module, ModuleError
 from .reader_service import ReaderSession
 from .references import BOOKS, Reference
@@ -187,6 +188,9 @@ class WordStudyWxFrame(wx.Frame):
         reader_layout.Add(self.reader_split, 1, wx.EXPAND)
         self.primary_view = make_reader(self.reader_split)
         self.parallel_view = make_reader(self.reader_split)
+        # Splitter.Initialize manages only the primary pane. Hide the other
+        # child explicitly or wxGTK can paint it over the Bible on startup.
+        self.parallel_view.Hide()
         self.reader_split.Initialize(self.primary_view)
         self.bible_nav_split.SplitVertically(nav_panel, reader_panel, 190)
 
@@ -226,7 +230,7 @@ class WordStudyWxFrame(wx.Frame):
         article_panel = wx.Panel(books_split)
         article_layout = wx.BoxSizer(wx.VERTICAL)
         article_panel.SetSizer(article_layout)
-        self.article_view = make_reader(article_panel)
+        self.article_view = BookArticleView(article_panel)
         article_layout.Add(self.article_view, 1, wx.EXPAND)
 
         images_row = wx.BoxSizer(wx.HORIZONTAL)
@@ -449,9 +453,13 @@ class WordStudyWxFrame(wx.Frame):
     def adjust_parallel(self) -> None:
         enabled = self.parallel_toggle.GetValue() and self.session.parallel_bible is not None
         if enabled and not self.reader_split.IsSplit():
+            self.parallel_view.Show()
             self.reader_split.SplitVertically(self.primary_view, self.parallel_view)
         elif not enabled and self.reader_split.IsSplit():
             self.reader_split.Unsplit(self.parallel_view)
+            self.parallel_view.Hide()
+        elif not enabled:
+            self.parallel_view.Hide()
         self.parallel_choice.Enable(enabled)
         self.sync_check.Enable(enabled)
 
@@ -578,7 +586,7 @@ class WordStudyWxFrame(wx.Frame):
             except (ModuleError, sqlite3.DatabaseError) as exc:
                 self.message(str(exc), error=True)
         self.topic_list.SetItems(topics)
-        render_segments(self.article_view, [("Select a book or map topic.", STYLE_TEXT)])
+        self.article_view.show_message("Select a book or map topic.")
 
     def on_topic_selected(self, event) -> None:
         index = self.book_choice.GetSelection()
@@ -592,8 +600,10 @@ class WordStudyWxFrame(wx.Frame):
             article = self.session.library.article(module, topic)
             self.current_article = (module, topic)
             raw = article or ""
-            segments = segments_from_markup(raw)
-            render_segments(self.article_view, [(topic + "\n\n", STYLE_BOLD)] + segments)
+            self.article_view.show_article(
+                topic, styled_spans(raw),
+                lambda filename: self.session.library.resource(module, filename),
+            )
             self.article_image_names = list(dict.fromkeys(
                 span.image for span in styled_spans(raw) if span.image))
             self.article_images.SetItems(self.article_image_names)
@@ -813,6 +823,10 @@ def main() -> int:
         assert frame.book_choice.GetParent() is frame.main_tabs.GetPage(1)
         # Dictionary selector occupies its own row above the search input.
         assert frame.dictionary_term.GetPosition().y > frame.dictionary_choice.GetPosition().y
+        assert not frame.parallel_toggle.GetValue()
+        assert not frame.reader_split.IsSplit()
+        assert not frame.parallel_view.IsShown()
+        assert isinstance(frame.article_view, BookArticleView)
         frame.main_tabs.SetSelection(1)
         app.Yield()
         frame.main_tabs.SetSelection(0)
