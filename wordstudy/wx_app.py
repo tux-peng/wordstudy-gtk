@@ -156,22 +156,75 @@ class WordStudyWxFrame(wx.Frame):
         right = wx.SplitterWindow(outer, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
         right.SetMinimumPaneSize(225)
         outer.SplitVertically(left, right, 190)
-        center = wx.Panel(right)
-        center_sizer = wx.BoxSizer(wx.VERTICAL)
-        center.SetSizer(center_sizer)
-        self.chapter_title = wx.StaticText(center, label="Import a Bible module to start")
-        center_sizer.Add(self.chapter_title, 0, wx.ALL, 8)
-        self.reader_split = wx.SplitterWindow(center, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
+        # The main reading area has two tabs: Bible and Books / Maps.
+        # Study tools remain in the narrower notebook on the right.
+        self.main_tabs = wx.Notebook(right)
+        bible_page = wx.Panel(self.main_tabs)
+        self.main_tabs.AddPage(bible_page, "Bible", select=True)
+        bible_layout = wx.BoxSizer(wx.VERTICAL)
+        bible_page.SetSizer(bible_layout)
+        self.chapter_title = wx.StaticText(bible_page, label="Import a Bible module to start")
+        bible_layout.Add(self.chapter_title, 0, wx.ALL, 8)
+        self.reader_split = wx.SplitterWindow(bible_page, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
         self.reader_split.SetMinimumPaneSize(100)
-        center_sizer.Add(self.reader_split, 1, wx.EXPAND)
+        bible_layout.Add(self.reader_split, 1, wx.EXPAND)
         self.primary_view = make_reader(self.reader_split)
         self.parallel_view = make_reader(self.reader_split)
         self.reader_split.Initialize(self.primary_view)
 
+        self._build_books_tab()
+
         self.study = wx.Notebook(right)
-        right.SplitVertically(center, self.study, 790)
+        right.SplitVertically(self.main_tabs, self.study, 790)
         self._build_study()
         self._bind_events(go, prev, nxt, imported, manage)
+
+    def _build_books_tab(self) -> None:
+        """Give books and map collections the full central reader width."""
+        page = wx.Panel(self.main_tabs)
+        self.main_tabs.AddPage(page, "Books / Maps")
+        layout = wx.BoxSizer(wx.VERTICAL)
+        page.SetSizer(layout)
+
+        module_bar = wx.BoxSizer(wx.HORIZONTAL)
+        layout.Add(module_bar, 0, wx.EXPAND | wx.ALL, 6)
+        module_bar.Add(wx.StaticText(page, label="Book / map module:"),
+                       0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.book_choice = wx.Choice(page)
+        module_bar.Add(self.book_choice, 1, wx.EXPAND)
+
+        books_split = wx.SplitterWindow(page, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
+        books_split.SetMinimumPaneSize(140)
+        layout.Add(books_split, 1, wx.EXPAND)
+
+        contents_panel = wx.Panel(books_split)
+        contents_layout = wx.BoxSizer(wx.VERTICAL)
+        contents_panel.SetSizer(contents_layout)
+        contents_layout.Add(wx.StaticText(contents_panel, label="TABLE OF CONTENTS"),
+                            0, wx.ALL, 7)
+        self.topic_list = wx.ListBox(contents_panel)
+        contents_layout.Add(self.topic_list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
+
+        article_panel = wx.Panel(books_split)
+        article_layout = wx.BoxSizer(wx.VERTICAL)
+        article_panel.SetSizer(article_layout)
+        self.article_view = make_reader(article_panel)
+        article_layout.Add(self.article_view, 1, wx.EXPAND)
+
+        images_row = wx.BoxSizer(wx.HORIZONTAL)
+        article_layout.Add(images_row, 0, wx.EXPAND | wx.ALL, 6)
+        images_row.Add(wx.StaticText(article_panel, label="Map image:"),
+                       0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        self.article_images = wx.Choice(article_panel)
+        self.article_image_names: list[str] = []
+        images_row.Add(self.article_images, 1, wx.EXPAND | wx.RIGHT, 6)
+        image_button = wx.Button(article_panel, label="Open image")
+        images_row.Add(image_button, 0)
+
+        books_split.SplitVertically(contents_panel, article_panel, 240)
+        self.book_choice.Bind(wx.EVT_CHOICE, self.on_book_module)
+        self.topic_list.Bind(wx.EVT_LISTBOX, self.on_topic_selected)
+        image_button.Bind(wx.EVT_BUTTON, self.on_open_image)
 
     def _study_page(self, name: str) -> tuple[wx.Panel, wx.BoxSizer]:
         page = wx.Panel(self.study)
@@ -198,21 +251,6 @@ class WordStudyWxFrame(wx.Frame):
         row.Add(lookup)
         self.dictionary_view = make_reader(page)
         layout.Add(self.dictionary_view, 1, wx.EXPAND)
-
-        page, layout = self._study_page("Books / Maps")
-        self.book_choice = wx.Choice(page)
-        layout.Add(self.book_choice, 0, wx.EXPAND | wx.ALL, 5)
-        self.topic_list = wx.ListBox(page, size=(-1, 150))
-        layout.Add(self.topic_list, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 5)
-        self.article_view = make_reader(page)
-        layout.Add(self.article_view, 1, wx.EXPAND)
-        self.article_images = wx.Choice(page)
-        self.article_image_names: list[str] = []
-        images_row = wx.BoxSizer(wx.HORIZONTAL)
-        layout.Add(images_row, 0, wx.EXPAND | wx.ALL, 5)
-        images_row.Add(self.article_images, 1, wx.RIGHT, 4)
-        image_button = wx.Button(page, label="Open image")
-        images_row.Add(image_button, 0)
 
         page, layout = self._study_page("Notes")
         self.note_label = wx.StaticText(page, label="Personal notes")
@@ -246,9 +284,6 @@ class WordStudyWxFrame(wx.Frame):
         self.dictionary_choice.Bind(wx.EVT_CHOICE, lambda evt: self.lookup_dictionary())
         self.dictionary_term.Bind(wx.EVT_TEXT_ENTER, lambda evt: self.lookup_dictionary())
         lookup.Bind(wx.EVT_BUTTON, lambda evt: self.lookup_dictionary())
-        self.book_choice.Bind(wx.EVT_CHOICE, self.on_book_module)
-        self.topic_list.Bind(wx.EVT_LISTBOX, self.on_topic_selected)
-        image_button.Bind(wx.EVT_BUTTON, self.on_open_image)
         save_note.Bind(wx.EVT_BUTTON, lambda evt: self.save_note())
         self.bookmark_button.Bind(wx.EVT_BUTTON, self.on_bookmark)
         self.bookmark_list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_bookmark_open)
@@ -326,6 +361,7 @@ class WordStudyWxFrame(wx.Frame):
         try:
             self.save_note()
             self.session.navigate(ref)
+            self.main_tabs.SetSelection(0)  # References always open in the Bible tab.
             self.render_chapter()
             self.refresh_book_list()
         except (ValueError, ModuleError, sqlite3.DatabaseError) as exc:
