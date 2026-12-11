@@ -1,0 +1,744 @@
+"""Experimental cross-platform wxPython frontend.
+
+The existing GTK frontend remains the default during migration.  This module
+depends only on wxPython and WordStudy's toolkit-neutral core.
+"""
+from __future__ import annotations
+
+import sqlite3
+
+import wx
+import wx.stc as stc
+
+from .markup import plain_text, styled_spans
+from .modules import Module, ModuleError
+from .reader_service import ReaderSession
+from .references import BOOKS, Reference
+
+STYLE_TEXT = 0
+STYLE_NUMBER = 1
+STYLE_RED = 2
+STYLE_BOLD = 3
+STYLE_ITALIC = 4
+STYLE_LINK = 5
+
+
+def make_reader(parent: wx.Window) -> stc.StyledTextCtrl:
+    view = stc.StyledTextCtrl(parent, style=wx.BORDER_NONE)
+    view.SetWrapMode(stc.STC_WRAP_WORD)
+    view.SetWrapVisualFlags(stc.STC_WRAPVISUALFLAG_NONE)
+    view.SetMarginWidth(0, 0)
+    view.SetMarginWidth(1, 0)
+    view.SetMarginWidth(2, 0)
+    view.SetTabWidth(4)
+    view.SetCaretWidth(0)
+    view.SetUseHorizontalScrollBar(False)
+    view.StyleSetFaceName(STYLE_TEXT, "Georgia" if wx.Platform == "__WXMSW__" else "Noto Serif")
+    view.StyleSetSize(STYLE_TEXT, 13)
+    view.StyleClearAll()
+    view.StyleSetForeground(STYLE_NUMBER, wx.Colour(65, 105, 155))
+    view.StyleSetBold(STYLE_NUMBER, True)
+    view.StyleSetForeground(STYLE_RED, wx.Colour(180, 30, 42))
+    view.StyleSetBold(STYLE_BOLD, True)
+    view.StyleSetItalic(STYLE_ITALIC, True)
+    view.StyleSetForeground(STYLE_LINK, wx.Colour(45, 105, 180))
+    view.StyleSetUnderline(STYLE_LINK, True)
+    view.StyleSetHotSpot(STYLE_LINK, True)
+    view.SetReadOnly(True)
+    return view
+
+
+def render_segments(view: stc.StyledTextCtrl, segments: list[tuple[str, int]]) -> None:
+    """Apply UTF-8 byte-counted styles as required by Scintilla."""
+    view.SetReadOnly(False)
+    try:
+        view.SetText("".join(text for text, _style in segments))
+        view.StartStyling(0)
+        for text, style in segments:
+            view.SetStyling(len(text.encode("utf-8")), style)
+        view.SetFirstVisibleLine(0)
+    finally:
+        view.SetReadOnly(True)
+
+
+def segments_from_markup(raw: str, module: Module | None = None, *,
+                         bible: bool = False, book: int | None = None,
+                         preferences=None) -> list[tuple[str, int]]:
+    options = {}
+    if bible and preferences is not None:
+        options = dict(
+            format=module.format if module else "mysword",
+            book=book,
+            show_strongs=preferences.show_strongs,
+            show_morphology=preferences.show_morphology,
+            words_of_christ_red=preferences.words_of_christ_red,
+        )
+    parts = []
+    for span in styled_spans(raw, bible=bible, **options):
+        if span.image:
+            parts.append((f"[Image: {span.image}]", STYLE_LINK))
+            continue
+        style = (STYLE_LINK if span.link else STYLE_RED if "red" in span.styles
+                 else STYLE_BOLD if "bold" in span.styles or "heading" in span.styles
+                 else STYLE_ITALIC if "italic" in span.styles else STYLE_TEXT)
+        parts.append((span.text, style))
+    return parts
+
+
+class WordStudyWxFrame(wx.Frame):
+    def __init__(self) -> None:
+        super().__init__(None, title="WordStudy — wxPython preview", size=(1310, 850))
+        self.session = ReaderSession()
+        self._updating = False
+        self._sync_guard = False
+        self._note_ref: Reference | None = None
+        self._verse_lines: dict[stc.StyledTextCtrl, list[tuple[int, int]]] = {}
+        self.search_hits = []
+        self.book_modules: list[Module] = []
+        self.dictionary_modules: list[Module] = []
+        self.commentary_modules: list[Module] = []
+        self.current_article: tuple[Module, str] | None = None
+        self._build_ui()
+        self.refresh_modules()
+        self.CreateStatusBar()
+        self.Bind(wx.EVT_CLOSE, self.on_close)
+        self.Show()
+
+    def _build_ui(self) -> None:
+        panel = wx.Panel(self)
+        root = wx.BoxSizer(wx.VERTICAL)
+        panel.SetSizer(root)
+
+        controls = wx.BoxSizer(wx.HORIZONTAL)
+        root.Add(controls, 0, wx.EXPAND | wx.ALL, 6)
+        controls.Add(wx.StaticText(panel, label="Bible:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.bible_choice = wx.Choice(panel)
+        self.bible_choice.SetMinSize((180, -1))
+        controls.Add(self.bible_choice, 0, wx.RIGHT, 8)
+        controls.Add(wx.StaticText(panel, label="Parallel:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.parallel_toggle = wx.CheckBox(panel, label="Show")
+        controls.Add(self.parallel_toggle, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.parallel_choice = wx.Choice(panel)
+        self.parallel_choice.SetMinSize((145, -1))
+        controls.Add(self.parallel_choice, 0, wx.RIGHT, 5)
+        self.sync_check = wx.CheckBox(panel, label="Sync scroll by verse")
+        self.sync_check.SetValue(True)
+        controls.Add(self.sync_check, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
+        self.ref_entry = wx.TextCtrl(panel, value="John 3:16", size=(130, -1),
+                                     style=wx.TE_PROCESS_ENTER)
+        controls.Add(self.ref_entry, 0, wx.RIGHT, 4)
+        go = wx.Button(panel, label="Go")
+        controls.Add(go, 0, wx.RIGHT, 4)
+        prev = wx.Button(panel, label="◀")
+        controls.Add(prev, 0, wx.RIGHT, 2)
+        nxt = wx.Button(panel, label="▶")
+        controls.Add(nxt, 0, wx.RIGHT, 6)
+        imported = wx.Button(panel, label="Import")
+        controls.Add(imported, 0, wx.RIGHT, 4)
+        manage = wx.Button(panel, label="Manage")
+        controls.Add(manage, 0)
+
+        outer = wx.SplitterWindow(panel, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
+        outer.SetMinimumPaneSize(125)
+        root.Add(outer, 1, wx.EXPAND)
+        left = wx.Panel(outer)
+        sidebar = wx.BoxSizer(wx.VERTICAL)
+        left.SetSizer(sidebar)
+        sidebar.Add(wx.StaticText(left, label="BOOKS"), 0, wx.ALL, 8)
+        self.book_list = wx.ListBox(left)
+        sidebar.Add(self.book_list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        chapters = wx.BoxSizer(wx.HORIZONTAL)
+        sidebar.Add(chapters, 0, wx.ALL | wx.EXPAND, 8)
+        chapters.Add(wx.StaticText(left, label="Chapter"), 1, wx.ALIGN_CENTER_VERTICAL)
+        self.chapter_spin = wx.SpinCtrl(left, min=1, max=150, initial=1, size=(80, -1))
+        chapters.Add(self.chapter_spin, 0)
+
+        right = wx.SplitterWindow(outer, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
+        right.SetMinimumPaneSize(225)
+        outer.SplitVertically(left, right, 190)
+        center = wx.Panel(right)
+        center_sizer = wx.BoxSizer(wx.VERTICAL)
+        center.SetSizer(center_sizer)
+        self.chapter_title = wx.StaticText(center, label="Import a Bible module to start")
+        center_sizer.Add(self.chapter_title, 0, wx.ALL, 8)
+        self.reader_split = wx.SplitterWindow(center, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
+        self.reader_split.SetMinimumPaneSize(100)
+        center_sizer.Add(self.reader_split, 1, wx.EXPAND)
+        self.primary_view = make_reader(self.reader_split)
+        self.parallel_view = make_reader(self.reader_split)
+        self.reader_split.Initialize(self.primary_view)
+
+        self.study = wx.Notebook(right)
+        right.SplitVertically(center, self.study, 790)
+        self._build_study()
+        self._bind_events(go, prev, nxt, imported, manage)
+
+    def _study_page(self, name: str) -> tuple[wx.Panel, wx.BoxSizer]:
+        page = wx.Panel(self.study)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        page.SetSizer(sizer)
+        self.study.AddPage(page, name)
+        return page, sizer
+
+    def _build_study(self) -> None:
+        page, layout = self._study_page("Commentary")
+        self.commentary_choice = wx.Choice(page)
+        layout.Add(self.commentary_choice, 0, wx.EXPAND | wx.ALL, 6)
+        self.commentary_view = make_reader(page)
+        layout.Add(self.commentary_view, 1, wx.EXPAND)
+
+        page, layout = self._study_page("Dictionary")
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        layout.Add(row, 0, wx.EXPAND | wx.ALL, 5)
+        self.dictionary_choice = wx.Choice(page)
+        row.Add(self.dictionary_choice, 1, wx.RIGHT, 4)
+        self.dictionary_term = wx.TextCtrl(page, style=wx.TE_PROCESS_ENTER)
+        row.Add(self.dictionary_term, 1, wx.RIGHT, 4)
+        lookup = wx.Button(page, label="Look up")
+        row.Add(lookup)
+        self.dictionary_view = make_reader(page)
+        layout.Add(self.dictionary_view, 1, wx.EXPAND)
+
+        page, layout = self._study_page("Books / Maps")
+        self.book_choice = wx.Choice(page)
+        layout.Add(self.book_choice, 0, wx.EXPAND | wx.ALL, 5)
+        self.topic_list = wx.ListBox(page, size=(-1, 150))
+        layout.Add(self.topic_list, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 5)
+        self.article_view = make_reader(page)
+        layout.Add(self.article_view, 1, wx.EXPAND)
+        self.article_images = wx.Choice(page)
+        self.article_image_names: list[str] = []
+        images_row = wx.BoxSizer(wx.HORIZONTAL)
+        layout.Add(images_row, 0, wx.EXPAND | wx.ALL, 5)
+        images_row.Add(self.article_images, 1, wx.RIGHT, 4)
+        image_button = wx.Button(page, label="Open image")
+        images_row.Add(image_button, 0)
+
+        page, layout = self._study_page("Notes")
+        self.note_label = wx.StaticText(page, label="Personal notes")
+        layout.Add(self.note_label, 0, wx.ALL, 6)
+        self.notes_edit = wx.TextCtrl(page, style=wx.TE_MULTILINE)
+        layout.Add(self.notes_edit, 1, wx.EXPAND | wx.ALL, 5)
+        note_row = wx.BoxSizer(wx.HORIZONTAL)
+        layout.Add(note_row, 0, wx.EXPAND | wx.ALL, 5)
+        save_note = wx.Button(page, label="Save note")
+        note_row.Add(save_note, 0, wx.RIGHT, 5)
+        self.bookmark_button = wx.Button(page, label="☆ Bookmark")
+        note_row.Add(self.bookmark_button, 0)
+        self.bookmark_list = wx.ListBox(page, size=(-1, 100))
+        layout.Add(wx.StaticText(page, label="Bookmarks"), 0, wx.LEFT, 6)
+        layout.Add(self.bookmark_list, 0, wx.EXPAND | wx.ALL, 5)
+
+        page, layout = self._study_page("Search")
+        sr = wx.BoxSizer(wx.HORIZONTAL)
+        layout.Add(sr, 0, wx.EXPAND | wx.ALL, 5)
+        self.search_entry = wx.TextCtrl(page, style=wx.TE_PROCESS_ENTER)
+        sr.Add(self.search_entry, 1, wx.RIGHT, 4)
+        self.search_scope = wx.Choice(page, choices=["Bible", "Library"])
+        self.search_scope.SetSelection(0)
+        sr.Add(self.search_scope, 0, wx.RIGHT, 4)
+        search_btn = wx.Button(page, label="Search")
+        sr.Add(search_btn)
+        self.search_list = wx.ListBox(page)
+        layout.Add(self.search_list, 1, wx.EXPAND | wx.ALL, 5)
+
+        self.commentary_choice.Bind(wx.EVT_CHOICE, lambda evt: self.refresh_commentary())
+        self.dictionary_choice.Bind(wx.EVT_CHOICE, lambda evt: self.lookup_dictionary())
+        self.dictionary_term.Bind(wx.EVT_TEXT_ENTER, lambda evt: self.lookup_dictionary())
+        lookup.Bind(wx.EVT_BUTTON, lambda evt: self.lookup_dictionary())
+        self.book_choice.Bind(wx.EVT_CHOICE, self.on_book_module)
+        self.topic_list.Bind(wx.EVT_LISTBOX, self.on_topic_selected)
+        image_button.Bind(wx.EVT_BUTTON, self.on_open_image)
+        save_note.Bind(wx.EVT_BUTTON, lambda evt: self.save_note())
+        self.bookmark_button.Bind(wx.EVT_BUTTON, self.on_bookmark)
+        self.bookmark_list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_bookmark_open)
+        self.search_entry.Bind(wx.EVT_TEXT_ENTER, self.on_search)
+        search_btn.Bind(wx.EVT_BUTTON, self.on_search)
+        self.search_list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_search_open)
+
+    def _bind_events(self, go, prev, nxt, imported, manage):
+        self.bible_choice.Bind(wx.EVT_CHOICE, self.on_bible_change)
+        self.parallel_choice.Bind(wx.EVT_CHOICE, self.on_parallel_choice)
+        self.parallel_toggle.Bind(wx.EVT_CHECKBOX, self.on_parallel_toggle)
+        self.sync_check.Bind(wx.EVT_CHECKBOX, self.on_sync_toggle)
+        self.ref_entry.Bind(wx.EVT_TEXT_ENTER, self.on_go)
+        go.Bind(wx.EVT_BUTTON, self.on_go)
+        prev.Bind(wx.EVT_BUTTON, lambda evt: self.move_chapter(-1))
+        nxt.Bind(wx.EVT_BUTTON, lambda evt: self.move_chapter(1))
+        imported.Bind(wx.EVT_BUTTON, self.on_import)
+        manage.Bind(wx.EVT_BUTTON, self.on_manage)
+        self.book_list.Bind(wx.EVT_LISTBOX, self.on_book_selected)
+        self.chapter_spin.Bind(wx.EVT_SPINCTRL, self.on_chapter_selected)
+        for view in (self.primary_view, self.parallel_view):
+            view.Bind(stc.EVT_STC_UPDATEUI, lambda event, source=view: self.on_reader_update(event, source))
+            view.Bind(stc.EVT_STC_DOUBLECLICK, lambda event, source=view: self.on_reader_click(event, source))
+
+    def message(self, text: str, *, error: bool = False) -> None:
+        if error:
+            wx.MessageBox(text, "WordStudy", wx.OK | wx.ICON_ERROR, self)
+        else:
+            self.SetStatusText(text)
+
+    def refresh_modules(self) -> None:
+        self._updating = True
+        try:
+            self.session.refresh_modules()
+            bibles = self.session.library.by_kind("bbl")
+            self.bible_choice.SetItems([m.label for m in bibles])
+            self.parallel_choice.SetItems([m.label for m in bibles])
+            if self.session.bible in bibles:
+                self.bible_choice.SetSelection(bibles.index(self.session.bible))
+            if self.session.parallel_bible in bibles:
+                self.parallel_choice.SetSelection(bibles.index(self.session.parallel_bible))
+            self.parallel_toggle.Enable(len(bibles) > 1)
+            if len(bibles) < 2:
+                self.parallel_toggle.SetValue(False)
+            self.parallel_choice.Enable(len(bibles) > 1 and self.parallel_toggle.GetValue())
+            self.sync_check.Enable(len(bibles) > 1 and self.parallel_toggle.GetValue())
+
+            self.commentary_modules = self.session.library.by_kind("cmt")
+            self.dictionary_modules = self.session.library.by_kind("dct")
+            self.book_modules = self.session.library.by_kind("bok") + self.session.library.by_kind("jor")
+            for choice, modules in ((self.commentary_choice, self.commentary_modules),
+                                    (self.dictionary_choice, self.dictionary_modules),
+                                    (self.book_choice, self.book_modules)):
+                old = choice.GetStringSelection()
+                choice.SetItems([m.label for m in modules])
+                if modules:
+                    index = next((i for i,m in enumerate(modules) if m.label == old), 0)
+                    choice.SetSelection(index)
+            self.refresh_topics()
+            self.refresh_book_list()
+        finally:
+            self._updating = False
+        self.adjust_parallel()
+        self.render_chapter()
+
+    def refresh_book_list(self) -> None:
+        bible = self.session.bible
+        books = self.session.library.books(bible) if bible else []
+        self.book_numbers = books
+        self.book_list.SetItems([BOOKS[b-1] for b in books])
+        if self.session.reference.book in books:
+            self.book_list.SetSelection(books.index(self.session.reference.book))
+
+    def navigate(self, ref: Reference | str) -> None:
+        try:
+            self.save_note()
+            self.session.navigate(ref)
+            self.render_chapter()
+            self.refresh_book_list()
+        except (ValueError, ModuleError, sqlite3.DatabaseError) as exc:
+            self.message(str(exc), error=True)
+
+    def render_chapter(self) -> None:
+        ref = self.session.reference
+        bible = self.session.bible
+        self.ref_entry.ChangeValue(str(ref))
+        self.chapter_title.SetLabel(f"{ref}  ·  {bible.label}" if bible else "Import a Bible module to start")
+        self._updating = True
+        try:
+            self.chapter_spin.SetValue(ref.chapter)
+        finally:
+            self._updating = False
+        for view, module, parallel in (
+            (self.primary_view, bible, False),
+            (self.parallel_view, self.session.parallel_bible, True),
+        ):
+            parts: list[tuple[str, int]] = []
+            lines: list[tuple[int, int]] = []
+            if module is not None and (not parallel or self.parallel_toggle.GetValue()):
+                parts.append((module.label + "\n\n", STYLE_BOLD))
+                for verse in self.session.verses(parallel=parallel):
+                    line = 2 + len(lines)
+                    lines.append((verse.ref.verse, line))
+                    parts.append((f"{verse.ref.verse}  ", STYLE_NUMBER))
+                    for text, style in segments_from_markup(
+                        verse.raw, module, bible=True, book=ref.book,
+                        preferences=self.session.preferences,
+                    ):
+                        # One logical line per verse is required for verse-based sync.
+                        parts.append((text.replace("\r", " ").replace("\n", " "), style))
+                    parts.append(("\n", STYLE_TEXT))
+            else:
+                parts.append(("Choose another Bible translation to enable parallel reading." if parallel
+                              else "Use Import to add a Bible module.", STYLE_TEXT))
+            render_segments(view, parts)
+            self._verse_lines[view] = lines
+        self.refresh_commentary()
+        self.refresh_note()
+        if self.sync_check.GetValue() and self.parallel_toggle.GetValue():
+            wx.CallAfter(self.align_parallel, self.primary_view)
+        self.message(str(ref) if bible else "No Bible installed")
+
+    def on_bible_change(self, event) -> None:
+        if self._updating:
+            return
+        choices = self.session.library.by_kind("bbl")
+        selected = self.bible_choice.GetSelection()
+        if 0 <= selected < len(choices):
+            self.save_note()
+            self.session.set_bible(choices[selected])
+            self.refresh_modules()
+
+    def on_parallel_choice(self, event) -> None:
+        if self._updating:
+            return
+        choices = self.session.library.by_kind("bbl")
+        selected = self.parallel_choice.GetSelection()
+        if 0 <= selected < len(choices):
+            self.session.set_parallel(choices[selected])
+            self.render_chapter()
+
+    def adjust_parallel(self) -> None:
+        enabled = self.parallel_toggle.GetValue() and self.session.parallel_bible is not None
+        if enabled and not self.reader_split.IsSplit():
+            self.reader_split.SplitVertically(self.primary_view, self.parallel_view)
+        elif not enabled and self.reader_split.IsSplit():
+            self.reader_split.Unsplit(self.parallel_view)
+        self.parallel_choice.Enable(enabled)
+        self.sync_check.Enable(enabled)
+
+    def on_parallel_toggle(self, event) -> None:
+        self.adjust_parallel()
+        self.render_chapter()
+
+    def on_sync_toggle(self, event) -> None:
+        if self.sync_check.GetValue():
+            self.align_parallel(self.primary_view)
+
+    def on_reader_update(self, event, source: stc.StyledTextCtrl) -> None:
+        event.Skip()
+        if (self._sync_guard or not self.sync_check.GetValue() or
+                not self.parallel_toggle.GetValue() or not self.reader_split.IsSplit()):
+            return
+        if event.GetUpdated() & stc.STC_UPDATE_V_SCROLL:
+            wx.CallAfter(self.align_parallel, source)
+
+    def align_parallel(self, source: stc.StyledTextCtrl) -> None:
+        if (self._sync_guard or not self.sync_check.GetValue() or
+                not self.reader_split.IsSplit()):
+            return
+        target = self.parallel_view if source is self.primary_view else self.primary_view
+        source_lines = self._verse_lines.get(source, [])
+        target_lines = self._verse_lines.get(target, [])
+        if not source_lines or not target_lines:
+            return
+        doc_line = source.DocLineFromVisible(source.GetFirstVisibleLine())
+        verse = source_lines[0][0]
+        for number, line in source_lines:
+            if line > doc_line:
+                break
+            verse = number
+        # Missing/combined verses: nearest verse in target translation.
+        number, target_line = min(target_lines, key=lambda item: abs(item[0] - verse))
+        visible = target.VisibleFromDocLine(target_line)
+        if target.GetFirstVisibleLine() == visible:
+            return
+        self._sync_guard = True
+        try:
+            target.SetFirstVisibleLine(visible)
+        finally:
+            self._sync_guard = False
+
+    def on_reader_click(self, event, source: stc.StyledTextCtrl) -> None:
+        line = source.LineFromPosition(source.GetCurrentPos())
+        lines = self._verse_lines.get(source, [])
+        verse = next((number for number, start in reversed(lines) if start <= line), None)
+        if verse is not None and verse != self.session.reference.verse:
+            self.save_note()
+            self.session.reference = Reference(
+                self.session.reference.book, self.session.reference.chapter, verse)
+            self.refresh_note()
+            self.refresh_commentary()
+        event.Skip()
+
+    def on_go(self, event) -> None:
+        self.navigate(self.ref_entry.GetValue())
+
+    def move_chapter(self, delta: int) -> None:
+        try:
+            self.save_note()
+            self.session.move_chapter(delta)
+            self.render_chapter()
+            self.refresh_book_list()
+        except (ValueError, ModuleError, sqlite3.DatabaseError) as exc:
+            self.message(str(exc), error=True)
+
+    def on_book_selected(self, event) -> None:
+        if self._updating:
+            return
+        index = self.book_list.GetSelection()
+        if 0 <= index < len(self.book_numbers):
+            book = self.book_numbers[index]
+            chapters = self.session.library.chapters(self.session.bible, book)
+            if chapters:
+                self.navigate(Reference(book, chapters[0]))
+
+    def on_chapter_selected(self, event) -> None:
+        if not self._updating:
+            self.navigate(Reference(self.session.reference.book, self.chapter_spin.GetValue()))
+
+    def refresh_commentary(self) -> None:
+        index = self.commentary_choice.GetSelection()
+        parts = []
+        if 0 <= index < len(self.commentary_modules):
+            module = self.commentary_modules[index]
+            try:
+                for hit in self.session.library.commentaries(module, self.session.reference):
+                    parts.append((hit.title + "\n", STYLE_BOLD))
+                    parts.extend(segments_from_markup(hit.raw))
+                    parts.append(("\n\n", STYLE_TEXT))
+            except (ModuleError, sqlite3.DatabaseError) as exc:
+                parts.append((str(exc), STYLE_TEXT))
+        render_segments(self.commentary_view, parts or [("No commentary available for this reference.", STYLE_TEXT)])
+
+    def lookup_dictionary(self) -> None:
+        index = self.dictionary_choice.GetSelection()
+        term = self.dictionary_term.GetValue().strip()
+        parts = []
+        if 0 <= index < len(self.dictionary_modules) and term:
+            try:
+                for hit in self.session.library.dictionary(self.dictionary_modules[index], term):
+                    parts.append((hit.title + "\n", STYLE_BOLD))
+                    parts.extend(segments_from_markup(hit.raw))
+                    parts.append(("\n\n", STYLE_TEXT))
+            except (ModuleError, sqlite3.DatabaseError) as exc:
+                parts.append((str(exc), STYLE_TEXT))
+        render_segments(self.dictionary_view, parts or [("Enter a word or Strong's number to look up.", STYLE_TEXT)])
+
+    def on_book_module(self, event) -> None:
+        self.refresh_topics()
+
+    def refresh_topics(self) -> None:
+        index = self.book_choice.GetSelection()
+        self.current_article = None
+        self.article_image_names = []
+        self.article_images.SetItems([])
+        topics = []
+        if 0 <= index < len(self.book_modules):
+            try:
+                topics = self.session.library.topics(self.book_modules[index])
+            except (ModuleError, sqlite3.DatabaseError) as exc:
+                self.message(str(exc), error=True)
+        self.topic_list.SetItems(topics)
+        render_segments(self.article_view, [("Select a book or map topic.", STYLE_TEXT)])
+
+    def on_topic_selected(self, event) -> None:
+        index = self.book_choice.GetSelection()
+        if not 0 <= index < len(self.book_modules):
+            return
+        topic = self.topic_list.GetStringSelection()
+        if not topic:
+            return
+        module = self.book_modules[index]
+        try:
+            article = self.session.library.article(module, topic)
+            self.current_article = (module, topic)
+            raw = article or ""
+            segments = segments_from_markup(raw)
+            render_segments(self.article_view, [(topic + "\n\n", STYLE_BOLD)] + segments)
+            self.article_image_names = list(dict.fromkeys(
+                span.image for span in styled_spans(raw) if span.image))
+            self.article_images.SetItems(self.article_image_names)
+            if self.article_image_names:
+                self.article_images.SetSelection(0)
+        except (ModuleError, sqlite3.DatabaseError) as exc:
+            self.message(str(exc), error=True)
+
+    def on_open_image(self, event) -> None:
+        if not self.current_article:
+            return
+        name = self.article_images.GetStringSelection()
+        if not name:
+            return
+        module, topic = self.current_article
+        try:
+            blob = self.session.library.resource(module, name)
+            if not blob:
+                raise ValueError("The selected image is unavailable.")
+            dialog = MapWindow(self, name, blob)
+            dialog.ShowModal()
+            dialog.Destroy()
+        except (ValueError, ModuleError, sqlite3.DatabaseError) as exc:
+            self.message(str(exc), error=True)
+
+    def refresh_note(self) -> None:
+        self._note_ref = self.session.reference
+        self.note_label.SetLabel(f"Notes: {self.session.reference}")
+        self.notes_edit.ChangeValue(self.session.get_note())
+        starred = self.session.userdata.has_bookmark(self.session.reference)
+        self.bookmark_button.SetLabel("★ Bookmarked" if starred else "☆ Bookmark")
+        refs = self.session.userdata.bookmarks()
+        self.bookmark_refs = refs
+        self.bookmark_list.SetItems([str(ref) for ref in refs])
+
+    def save_note(self) -> None:
+        if self._note_ref is not None:
+            text = self.notes_edit.GetValue()
+            if self.session.userdata.get_note(self._note_ref) != text:
+                self.session.save_note(text, self._note_ref)
+
+    def on_bookmark(self, event) -> None:
+        self.session.toggle_bookmark()
+        self.refresh_note()
+
+    def on_bookmark_open(self, event) -> None:
+        index = self.bookmark_list.GetSelection()
+        if 0 <= index < len(self.bookmark_refs):
+            self.navigate(self.bookmark_refs[index])
+
+    def on_search(self, event) -> None:
+        term = self.search_entry.GetValue().strip()
+        if not term:
+            return
+        try:
+            self.search_hits = (self.session.library.search_bible(self.session.bible, term)
+                                if self.search_scope.GetSelection() == 0 and self.session.bible
+                                else self.session.library.search_library(term))
+            self.search_list.SetItems([
+                f"{hit.module.abbreviation}: {hit.title} — "
+                f"{plain_text(hit.raw, bible=hit.module.kind == 'bbl', format=hit.module.format)[:110]}"
+                for hit in self.search_hits
+            ])
+            self.message(f"{len(self.search_hits)} search result(s)")
+        except (ModuleError, sqlite3.DatabaseError) as exc:
+            self.message(str(exc), error=True)
+
+    def on_search_open(self, event) -> None:
+        index = self.search_list.GetSelection()
+        if 0 <= index < len(self.search_hits):
+            hit = self.search_hits[index]
+            if hit.ref and self.session.bible:
+                self.navigate(hit.ref)
+            else:
+                wx.MessageBox(plain_text(hit.raw), hit.title, wx.OK, self)
+
+    def on_import(self, event) -> None:
+        with wx.FileDialog(self, "Import MySword / MyBible modules",
+                           wildcard="Modules (*.mybible;*.sqlite3;*.zip;*.gz)|*.mybible;*.sqlite3;*.zip;*.gz|All files|*.*",
+                           style=wx.FD_OPEN | wx.FD_MULTIPLE) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            paths = dialog.GetPaths()
+        installed, errors = [], []
+        for path in paths:
+            try:
+                installed.extend(self.session.library.import_file(path))
+            except (OSError, ModuleError) as exc:
+                errors.append(str(exc))
+        if installed:
+            self.refresh_modules()
+        if errors:
+            self.message("\n".join(errors), error=True)
+        else:
+            self.message(f"Imported {len(installed)} module(s)")
+
+    def on_manage(self, event) -> None:
+        with wx.MultiChoiceDialog(
+            self, "Select installed modules to permanently remove. Notes and bookmarks are retained.",
+            "Manage Modules", [m.label for m in self.session.library.installed]
+        ) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            selected = [self.session.library.installed[i] for i in dialog.GetSelections()]
+        if not selected:
+            return
+        summary = "\n".join(f"{m.abbreviation} — {m.path.name}" for m in selected[:12])
+        if wx.MessageBox(
+            f"Delete {len(selected)} selected module file(s)?\n\n{summary}\n\n"
+            "Personal notes and bookmarks are retained.",
+            "Confirm Uninstall", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self
+        ) != wx.YES:
+            return
+        self.save_note()
+        errors = []
+        for module in selected:
+            try:
+                self.session.library.uninstall_module(module)
+            except ModuleError as exc:
+                errors.append(str(exc))
+        self.refresh_modules()
+        if errors:
+            self.message("\n".join(errors), error=True)
+        else:
+            self.message(f"Uninstalled {len(selected)} module(s)")
+
+    def on_close(self, event) -> None:
+        try:
+            self.save_note()
+        finally:
+            event.Skip()
+
+
+class MapWindow(wx.Dialog):
+    """Small native map-image preview with the existing fit/100%/± behavior."""
+
+    def __init__(self, parent: wx.Window, title: str, data: bytes):
+        super().__init__(parent, title=title, size=(760, 570),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        import io
+        wx.InitAllImageHandlers()
+        self.image = wx.Image(io.BytesIO(data), wx.BITMAP_TYPE_ANY)
+        if not self.image.IsOk():
+            raise ValueError("Cannot decode image")
+        self.scale: float | None = None
+        self.scrolled = wx.ScrolledWindow(self, style=wx.HSCROLL | wx.VSCROLL)
+        self.scrolled.SetScrollRate(10, 10)
+        self.bitmap = wx.StaticBitmap(self.scrolled)
+        self.scrolled.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        self.scrolled.GetSizer().Add(self.bitmap, 0)
+        layout = wx.BoxSizer(wx.VERTICAL)
+        self.SetSizer(layout)
+        toolbar = wx.BoxSizer(wx.HORIZONTAL)
+        layout.Add(toolbar, 0, wx.ALL, 6)
+        for title, handler in (
+            ("Fit", lambda: self.set_scale(None)),
+            ("100%", lambda: self.set_scale(1.0)),
+            ("−", lambda: self.step_scale(.8)),
+            ("+", lambda: self.step_scale(1.25)),
+        ):
+            button = wx.Button(self, label=title)
+            button.Bind(wx.EVT_BUTTON, lambda evt, fn=handler: fn())
+            toolbar.Add(button, 0, wx.RIGHT, 4)
+        layout.Add(self.scrolled, 1, wx.EXPAND)
+        self.scrolled.Bind(wx.EVT_SIZE, self.on_resize)
+        wx.CallAfter(self.render_image)
+
+    def on_resize(self, event) -> None:
+        event.Skip()
+        if self.scale is None:
+            wx.CallAfter(self.render_image)
+
+    def step_scale(self, factor: float) -> None:
+        if self.scale is None:
+            self.scale = min(1.0, max(0.1,
+                (self.scrolled.GetClientSize().width - 20) / self.image.GetWidth(),
+                (self.scrolled.GetClientSize().height - 20) / self.image.GetHeight()))
+        self.set_scale(max(.1, min(4.0, self.scale * factor)))
+
+    def set_scale(self, scale: float | None) -> None:
+        self.scale = scale
+        self.render_image()
+
+    def render_image(self) -> None:
+        if not self or not self.image.IsOk():
+            return
+        width, height = self.scrolled.GetClientSize()
+        scale = self.scale if self.scale is not None else min(
+            1.0, max(1, width - 20) / self.image.GetWidth(),
+            max(1, height - 20) / self.image.GetHeight())
+        image = self.image.Scale(
+            max(1, round(self.image.GetWidth() * scale)),
+            max(1, round(self.image.GetHeight() * scale)),
+            wx.IMAGE_QUALITY_HIGH)
+        self.bitmap.SetBitmap(wx.Bitmap(image))
+        self.scrolled.GetSizer().Layout()
+        self.scrolled.FitInside()
+
+
+def main() -> int:
+    app = wx.App(False)
+    WordStudyWxFrame()
+    app.MainLoop()
+    return 0
