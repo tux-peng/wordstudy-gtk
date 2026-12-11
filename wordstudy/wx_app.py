@@ -99,8 +99,8 @@ class WordStudyWxFrame(wx.Frame):
         self.commentary_modules: list[Module] = []
         self.current_article: tuple[Module, str] | None = None
         self._build_ui()
-        self.refresh_modules()
         self.CreateStatusBar()
+        self.refresh_modules()
         self.Bind(wx.EVT_CLOSE, self.on_close)
         self.Show()
 
