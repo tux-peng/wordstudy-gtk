@@ -42,7 +42,10 @@ The preview currently offers: book/chapter/reference navigation, Bible and
 parallel translation selection, optional **verse-aligned** scrolling, formatted
 red-letter and Strong's text, commentary and dictionary lookups, study books,
 image/map previews with fit/100%/zoom, local module import/uninstall, Bible or
-library search, and shared notes/bookmarks.
+library search, and shared notes/bookmarks. The main center pane has separate
+**Bible** and **Books / Maps** tabs. Books have their own table of contents and
+wide article reader; Commentary, Dictionary, Notes and Search remain in the
+right-hand study notebook.
 
 **Not yet migrated:** online MyBible/MySword download dialogs, full rich-text
 hyperlink activation, font/wrapping preferences UI, and a wx-native Windows
