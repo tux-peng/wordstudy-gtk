@@ -45,8 +45,12 @@ def reader_color_values(preferences: "DisplayPreferences") -> dict[str, str]:
     text = preferences.custom_text.lower()
     # Keep links and emphasis visible when a user chooses a dark custom
     # background; custom foreground/background remain exactly as selected.
-    red = "#ff6b6b" if background in {"#000000", "#002b36"} else "#b41e2a"
-    link = "#58a6ff" if background in {"#000000", "#002b36"} else "#326cb0"
+    red_value = int(background[1:3], 16) * 299
+    red_value += int(background[3:5], 16) * 587
+    red_value += int(background[5:7], 16) * 114
+    dark_background = red_value < 145000
+    red = "#ff6b6b" if dark_background else "#b41e2a"
+    link = "#58a6ff" if dark_background else "#326cb0"
     return {
         "background": background,
         "text": text,
