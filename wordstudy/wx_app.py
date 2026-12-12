@@ -461,10 +461,11 @@ class WordStudyWxFrame(wx.Frame):
             for key in (
                 "bible_font", "study_font", "notes_font", "title_font",
                 "color_scheme", "custom_background", "custom_text",
+                "show_strongs", "show_morphology",
             )
         }
         dialog = wx.Dialog(
-            self, title="Display Preferences", size=(650, 500),
+            self, title="Display Preferences", size=(650, 570),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         layout = wx.BoxSizer(wx.VERTICAL)
@@ -498,6 +499,27 @@ class WordStudyWxFrame(wx.Frame):
             )
             grid.Add(button, 1, wx.EXPAND)
         layout.Add(grid, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
+
+        bible_details = wx.StaticBoxSizer(wx.VERTICAL, dialog, "Bible text details")
+        show_strongs = wx.CheckBox(
+            dialog, label="Show Strong’s numbers (when provided by the module)"
+        )
+        show_strongs.SetValue(selected["show_strongs"])
+        show_strongs.SetToolTip(
+            "Turn off to hide Strong’s numbers without changing the Bible text."
+        )
+        bible_details.Add(show_strongs, 0, wx.ALL, 5)
+        show_morphology = wx.CheckBox(
+            dialog, label="Show morphology tags (when provided by the module)"
+        )
+        show_morphology.SetValue(selected["show_morphology"])
+        show_morphology.SetToolTip(
+            "Turn off to hide grammatical morphology codes in the Bible reader."
+        )
+        bible_details.Add(show_morphology, 0, wx.ALL, 5)
+        layout.Add(
+            bible_details, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12
+        )
 
         layout.Add(wx.StaticLine(dialog), 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12)
         layout.Add(
@@ -572,9 +594,11 @@ class WordStudyWxFrame(wx.Frame):
         )
         layout.Add(dialog.CreateButtonSizer(wx.OK | wx.CANCEL),
                    0, wx.EXPAND | wx.ALL, 12)
-        dialog.SetMinSize((580, 450))
+        dialog.SetMinSize((580, 520))
         dialog.Layout()
         if dialog.ShowModal() == wx.ID_OK:
+            selected["show_strongs"] = show_strongs.GetValue()
+            selected["show_morphology"] = show_morphology.GetValue()
             updated = replace(prefs, **selected)
             self.session.preferences = updated
             self.apply_display_preferences()
