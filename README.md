@@ -41,7 +41,7 @@ wxPython normally uses wxGTK (GTK under wxWidgets, **not PyGObject**).
 The preview currently offers: book/chapter/reference navigation, Bible and
 parallel translation selection, optional **verse-aligned** scrolling, formatted
 red-letter and Strong's text, commentary and dictionary lookups, study books,
-image/map previews with fit/100%/zoom, local module import/uninstall, Bible or
+image/map previews with fit/100%/zoom, local module import/uninstall and online module downloads, Bible or
 library search, and shared notes/bookmarks. The main center pane has separate
 **Bible** and **Books / Maps** tabs. The Genesis–Revelation book/chapter
 navigator lives inside the **Bible** tab only; **Books / Maps** uses the full
@@ -49,8 +49,9 @@ central pane for its own table of contents and wide article reader with **inline
 Dictionary, Notes and Search remain in the right-hand study notebook, with the
 dictionary lookup field below its module selector.\nThe preview's unused second Bible reader stays hidden until parallel mode is enabled. Strong's numbers and morphology codes in the Bible reader are clickable and open the Dictionary tab with the code ready for lookup; either kind of tag can be hidden independently in Display Preferences. Display Preferences supports separate reader fonts and sizes, Default/Solarized Light/Solarized Dark palettes, and custom background/text colours (currently applied by the wxPython frontend).
 
-**Not yet migrated:** online MyBible/MySword download dialogs, full rich-text
-hyperlink activation, and a wx-native Windows PyInstaller build. The existing
+The **Manage** window contains Installed Modules (including local Import and Uninstall), MyBible (Recommended), and MySword tabs. On first opening it, choose Go online or Stay offline; the choice is remembered and can be changed with **Enable online module downloads** in Preferences. Offline mode makes no catalog or download requests. Online mode automatically loads the MyBible registry; MySword only browses after you select a language and type and press Browse selected. Existing registry-hidden module filtering remains in effect.
+
+**Not yet migrated:** full rich-text hyperlink activation and a wx-native Windows PyInstaller build. The existing
 Windows workflow still builds the GTK version. The wxPython preview includes a
 Preferences dialog for separate Bible, study, notes, and title fonts/sizes; these
 settings share `preferences.json` with the GTK frontend.

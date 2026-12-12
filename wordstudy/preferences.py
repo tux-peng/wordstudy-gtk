@@ -78,6 +78,8 @@ class DisplayPreferences:
     show_strongs: bool = True
     show_morphology: bool = True
     words_of_christ_red: bool = True
+    online_module_downloads: bool = False
+    module_online_choice_made: bool = False
 
 
 def compact_module_name(abbreviation: str, title: str, limit: int = 38) -> str:

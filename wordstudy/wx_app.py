@@ -13,6 +13,7 @@ import wx.stc as stc
 
 from .markup import plain_text, styled_spans
 from .wx_book_view import BookArticleView
+from .wx_module_manager import ModuleManagerDialog
 from .modules import Module, ModuleError
 from .preferences import COLOR_SCHEMES, DisplayPreferences, reader_color_values
 from .reader_service import ReaderSession
@@ -215,8 +216,6 @@ class WordStudyWxFrame(wx.Frame):
         controls.Add(prev, 0, wx.RIGHT, 2)
         nxt = wx.Button(panel, label="▶")
         controls.Add(nxt, 0, wx.RIGHT, 6)
-        imported = wx.Button(panel, label="Import")
-        controls.Add(imported, 0, wx.RIGHT, 4)
         manage = wx.Button(panel, label="Manage")
         controls.Add(manage, 0, wx.RIGHT, 4)
         preferences = wx.Button(panel, label="Preferences")
@@ -284,7 +283,7 @@ class WordStudyWxFrame(wx.Frame):
         self.study = wx.Notebook(right)
         right.SplitVertically(self.main_tabs, self.study, 790)
         self._build_study()
-        self._bind_events(go, prev, nxt, imported, manage)
+        self._bind_events(go, prev, nxt, manage)
 
     def _build_books_tab(self) -> None:
         """Give books and map collections the full central reader width."""
@@ -465,7 +464,7 @@ class WordStudyWxFrame(wx.Frame):
             )
         }
         dialog = wx.Dialog(
-            self, title="Display Preferences", size=(650, 570),
+            self, title="Display Preferences", size=(680, 640),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         layout = wx.BoxSizer(wx.VERTICAL)
@@ -592,13 +591,23 @@ class WordStudyWxFrame(wx.Frame):
             ),
             0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12,
         )
+        online = wx.CheckBox(dialog, label="Enable online module downloads")
+        online.SetValue(prefs.online_module_downloads)
+        online.SetToolTip("Allow Manage Modules to contact MyBible and MySword.")
+        online_changed = [False]
+        online.Bind(wx.EVT_CHECKBOX, lambda _event: online_changed.__setitem__(0, True))
+        layout.Add(online, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
         layout.Add(dialog.CreateButtonSizer(wx.OK | wx.CANCEL),
                    0, wx.EXPAND | wx.ALL, 12)
-        dialog.SetMinSize((580, 520))
+        dialog.SetMinSize((680, 620))
+        layout.SetSizeHints(dialog)
         dialog.Layout()
         if dialog.ShowModal() == wx.ID_OK:
             selected["show_strongs"] = show_strongs.GetValue()
             selected["show_morphology"] = show_morphology.GetValue()
+            if online_changed[0] or online.GetValue() != prefs.online_module_downloads:
+                selected["online_module_downloads"] = online.GetValue()
+                selected["module_online_choice_made"] = True
             updated = replace(prefs, **selected)
             self.session.preferences = updated
             self.apply_display_preferences()
@@ -647,7 +656,7 @@ class WordStudyWxFrame(wx.Frame):
         finally:
             picker.Destroy()
 
-    def _bind_events(self, go, prev, nxt, imported, manage):
+    def _bind_events(self, go, prev, nxt, manage):
         self.bible_choice.Bind(wx.EVT_CHOICE, self.on_bible_change)
         self.parallel_choice.Bind(wx.EVT_CHOICE, self.on_parallel_choice)
         self.parallel_toggle.Bind(wx.EVT_CHECKBOX, self.on_parallel_toggle)
@@ -656,7 +665,6 @@ class WordStudyWxFrame(wx.Frame):
         go.Bind(wx.EVT_BUTTON, self.on_go)
         prev.Bind(wx.EVT_BUTTON, lambda evt: self.move_chapter(-1))
         nxt.Bind(wx.EVT_BUTTON, lambda evt: self.move_chapter(1))
-        imported.Bind(wx.EVT_BUTTON, self.on_import)
         manage.Bind(wx.EVT_BUTTON, self.on_manage)
         self.book_list.Bind(wx.EVT_LISTBOX, self.on_book_selected)
         self.chapter_spin.Bind(wx.EVT_SPINCTRL, self.on_chapter_selected)
@@ -1059,55 +1067,42 @@ class WordStudyWxFrame(wx.Frame):
             else:
                 wx.MessageBox(plain_text(hit.raw), hit.title, wx.OK, self)
 
-    def on_import(self, event) -> None:
-        with wx.FileDialog(self, "Import MySword / MyBible modules",
-                           wildcard="Modules (*.mybible;*.sqlite3;*.zip;*.gz)|*.mybible;*.sqlite3;*.zip;*.gz|All files|*.*",
-                           style=wx.FD_OPEN | wx.FD_MULTIPLE) as dialog:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            paths = dialog.GetPaths()
-        installed, errors = [], []
-        for path in paths:
+    def module_online_allowed(self) -> bool:
+        """Ask once, before the manager is allowed to make any requests."""
+        prefs = self.session.preferences
+        if not prefs.module_online_choice_made:
+            with wx.MessageDialog(
+                self,
+                "Go online to browse and download MyBible and MySword modules? "
+                "You can stay offline and still import or uninstall local modules. "
+                "Change this choice later in Preferences.",
+                "Module manager: online or offline",
+                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
+            ) as prompt:
+                prompt.SetYesNoLabels("Go online", "Stay offline")
+                answer = prompt.ShowModal()
+            if answer not in (wx.ID_YES, wx.ID_NO):
+                return False
+            prefs = replace(
+                prefs, online_module_downloads=answer == wx.ID_YES,
+                module_online_choice_made=True,
+            )
+            self.session.preferences = prefs
             try:
-                installed.extend(self.session.library.import_file(path))
-            except (OSError, ModuleError) as exc:
-                errors.append(str(exc))
-        if installed:
-            self.refresh_modules()
-        if errors:
-            self.message("\n".join(errors), error=True)
-        else:
-            self.message(f"Imported {len(installed)} module(s)")
+                self.session.preference_store.save(prefs)
+            except OSError as exc:
+                self.message(f"Could not save online preference: {exc}", error=True)
+        return prefs.online_module_downloads
 
     def on_manage(self, event) -> None:
-        with wx.MultiChoiceDialog(
-            self, "Select installed modules to permanently remove. Notes and bookmarks are retained.",
-            "Manage Modules", [m.label for m in self.session.library.installed]
-        ) as dialog:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            selected = [self.session.library.installed[i] for i in dialog.GetSelections()]
-        if not selected:
-            return
-        summary = "\n".join(f"{m.abbreviation} — {m.path.name}" for m in selected[:12])
-        if wx.MessageBox(
-            f"Delete {len(selected)} selected module file(s)?\n\n{summary}\n\n"
-            "Personal notes and bookmarks are retained.",
-            "Confirm Uninstall", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self
-        ) != wx.YES:
-            return
         self.save_note()
-        errors = []
-        for module in selected:
-            try:
-                self.session.library.uninstall_module(module)
-            except ModuleError as exc:
-                errors.append(str(exc))
-        self.refresh_modules()
-        if errors:
-            self.message("\n".join(errors), error=True)
-        else:
-            self.message(f"Uninstalled {len(selected)} module(s)")
+        online = self.module_online_allowed()
+        with ModuleManagerDialog(self, self.session.library, online=online) as dialog:
+            dialog.start()
+            dialog.ShowModal()
+            changed = dialog.changed
+        if changed:
+            self.refresh_modules()
 
     def on_close(self, event) -> None:
         try:
@@ -1318,6 +1313,49 @@ def main() -> int:
                 assert frame.study.GetSelection() == 1
 
         frame.study.SetSelection(0)
+
+        # The offline manager must not call either catalog, even if a handler
+        # is invoked directly. Online browsing uses mocked catalog responses.
+        from unittest.mock import patch
+        from .module_downloader import CatalogModule
+        from .mysword_downloader import MySwordEntry
+        from . import wx_module_manager as manager_module
+        with patch.object(manager_module, "fetch_catalog") as myb, \
+                patch.object(manager_module, "fetch_mysword_catalog") as mys:
+            with ModuleManagerDialog(frame, frame.session.library, online=False) as manager:
+                manager.start()
+                manager.refresh_mybible()
+                manager.refresh_mysword()
+                assert manager.tabs.GetPageCount() == 3
+                assert manager.import_button.IsEnabled()
+                assert not manager.registry_refresh.IsEnabled()
+                assert not manager.mysword_browse.IsEnabled()
+                myb.assert_not_called()
+                mys.assert_not_called()
+
+            myb.return_value = [CatalogModule("Demo", "Demo Bible", "en",
+                "Demo", "Bible", "", "", ("https://example.invalid/demo",))]
+            mys.return_value = ([MySwordEntry("Demo", "English", "Bible",
+                "demo.bbl.mybible.gz", "https://example.invalid/demo")], [])
+            with ModuleManagerDialog(frame, frame.session.library, online=True) as manager:
+                # Run the same work and completion callbacks synchronously
+                # for a deterministic display-backed smoke test.
+                def immediate_job(message, work, done, *, network=False):
+                    assert not network or manager.online
+                    done(work())
+                manager._job = immediate_job
+                manager.start()
+                myb.assert_called_once()
+                mys.assert_not_called()
+                manager.mybible_language.SetSelection(0)
+                manager.filter_mybible()
+                assert manager.mybible_view.GetItemCount() == 1
+                manager.refresh_mysword()
+                mys.assert_called_once_with("bibles", "English")
+                assert manager.mysword_view.GetItemCount() == 1
+                manager.mysword_kind.SetSelection(1)
+                manager.mysword_selection_changed()
+                assert manager.mysword_view.GetItemCount() == 0
 
         # Exercise actual inline-image decoding and memory-backed wxHTML.
         from base64 import b64decode

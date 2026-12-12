@@ -320,12 +320,15 @@ class PreferencesTests(unittest.TestCase):
         self.assertTrue(defaults.show_strongs)
         self.assertTrue(defaults.show_morphology)
         self.assertTrue(defaults.words_of_christ_red)
+        self.assertFalse(defaults.online_module_downloads)
+        self.assertFalse(defaults.module_online_choice_made)
         custom = DisplayPreferences(
             bible_font="Liberation Serif 18", study_font="DejaVu Sans 12",
             notes_font="Monospace 11", title_font="Sans Bold 20",
             wrap_bible=False, wrap_study=True, wrap_notes=False,
             wrap_titles=False, show_strongs=False,
             show_morphology=False, words_of_christ_red=False,
+            online_module_downloads=True, module_online_choice_made=True,
             color_scheme="solarized-dark",
             custom_background="#123456", custom_text="#abcdef",
         )
@@ -340,6 +343,19 @@ class PreferencesTests(unittest.TestCase):
         self.assertEqual(reader_color_values(custom_scheme)["background"], "#123456")
         self.assertEqual(reader_color_values(custom_scheme)["text"], "#abcdef")
         self.assertTrue(self.store.path.is_file())
+
+    def test_module_online_choice_roundtrip_and_legacy_defaults(self):
+        self.store.path.write_text('{"show_strongs": false}', encoding="utf-8")
+        prefs = self.store.load()
+        self.assertFalse(prefs.online_module_downloads)
+        self.assertFalse(prefs.module_online_choice_made)
+        prefs.module_online_choice_made = True
+        self.store.save(prefs)
+        self.assertTrue(self.store.load().module_online_choice_made)
+        self.assertFalse(self.store.load().online_module_downloads)
+        self.store.path.write_text('{"online_module_downloads": "yes", "module_online_choice_made": 1}', encoding="utf-8")
+        self.assertFalse(self.store.load().online_module_downloads)
+        self.assertFalse(self.store.load().module_online_choice_made)
 
     def test_invalid_or_extra_prefs_keep_safe_defaults(self):
         self.store.path.write_text("not json", encoding="utf-8")
