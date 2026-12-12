@@ -50,8 +50,10 @@ Dictionary, Notes and Search remain in the right-hand study notebook, with the
 dictionary lookup field below its module selector.\nThe preview's unused second Bible reader stays hidden until parallel mode is enabled. Strong's numbers and morphology codes in the Bible reader are clickable and open the Dictionary tab with the code ready for lookup.
 
 **Not yet migrated:** online MyBible/MySword download dialogs, full rich-text
-hyperlink activation, font/wrapping preferences UI, and a wx-native Windows
-PyInstaller build. The existing Windows workflow still builds the GTK version.
+hyperlink activation, and a wx-native Windows PyInstaller build. The existing
+Windows workflow still builds the GTK version. The wxPython preview includes a
+Preferences dialog for separate Bible, study, notes, and title fonts/sizes; these
+settings share `preferences.json` with the GTK frontend.
 
 On Artix/Arch (using the distro's Python and wxPython):
 
