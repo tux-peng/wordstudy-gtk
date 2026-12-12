@@ -1064,6 +1064,21 @@ def main() -> int:
         assert frame.chapter_title.GetFont().GetPointSize() == 17
         assert font_from_description("DejaVu Sans Bold 19").GetPointSize() == 19
         assert font_from_description("DejaVu Sans Bold 19").GetWeight() >= wx.FONTWEIGHT_BOLD
+        original_fonts = replace(frame.session.preferences)
+        frame.session.preferences = replace(
+            original_fonts,
+            bible_font="DejaVu Sans 19",
+            study_font="DejaVu Sans 12",
+            notes_font="DejaVu Sans 14",
+            title_font="DejaVu Sans Bold 20",
+        )
+        frame.apply_display_preferences()
+        assert frame.primary_view.StyleGetSize(STYLE_TEXT) == 19
+        assert frame.commentary_view.StyleGetSize(STYLE_TEXT) == 12
+        assert frame.notes_edit.GetFont().GetPointSize() == 14
+        assert frame.chapter_title.GetFont().GetPointSize() == 20
+        frame.session.preferences = original_fonts
+        frame.apply_display_preferences()
 
         # Strong's and morphology tags must remain real Scintilla hotspots
         # with UTF-8 byte ranges and open the matching dictionary term.
