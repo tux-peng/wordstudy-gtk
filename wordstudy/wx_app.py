@@ -66,7 +66,8 @@ def segments_from_markup(raw: str, module: Module | None = None, *,
                          bible: bool = False, book: int | None = None,
                          preferences=None,
                          link_ranges: list[tuple[int, int, str]] | None = None,
-                         start_offset: int = 0) -> list[tuple[str, int]]:
+                         start_offset: int = 0,
+                         single_line: bool = False) -> list[tuple[str, int]]:
     """Convert safe module markup to Scintilla styles and optional link ranges.
 
     Link offsets are UTF-8 byte positions because Scintilla reports byte
@@ -89,7 +90,7 @@ def segments_from_markup(raw: str, module: Module | None = None, *,
             parts.append((text, STYLE_LINK))
             offset += len(text.encode("utf-8"))
             continue
-        text = span.text
+        text = span.text.replace("\r", " ").replace("\n", " ") if single_line else span.text
         style = (STYLE_LINK if span.link else STYLE_RED if "red" in span.styles
                  else STYLE_BOLD if "bold" in span.styles or "heading" in span.styles
                  else STYLE_ITALIC if "italic" in span.styles else STYLE_TEXT)
@@ -443,48 +444,12 @@ class WordStudyWxFrame(wx.Frame):
                         verse.raw, module, bible=True, book=ref.book,
                         preferences=self.session.preferences,
                         link_ranges=links, start_offset=byte_offset,
+                        single_line=True,
                     )
-                    # One logical line per verse is required for verse-based sync.
-                    verse_parts = [
-                        (text.replace("\r", " ").replace("\n", " "), style)
-                        for text, style in verse_parts
-                    ]
-                    # Markup text is normally single-line per verse, but recalculate
-                    # offsets after normalization so clicks still match Scintilla.
-                    links.clear()
-                    verse_parts = segments_from_markup(
-                        verse.raw, module, bible=True, book=ref.book,
-                        preferences=self.session.preferences,
-                        link_ranges=links, start_offset=byte_offset,
-                    )
-                    normalized_parts = []
-                    local_offset = byte_offset
-                    for text, style in verse_parts:
-                        text = text.replace("\r", " ").replace("\n", " ")
-                        normalized_parts.append((text, style))
-                        local_offset += len(text.encode("utf-8"))
-                    # Rebuild the link ranges for this verse using normalized byte offsets.
-                    verse_links: list[tuple[int, int, str]] = []
-                    local_offset = byte_offset
-                    for span in styled_spans(
-                        verse.raw, bible=True,
-                        format=module.format, book=ref.book,
-                        show_strongs=self.session.preferences.show_strongs,
-                        show_morphology=self.session.preferences.show_morphology,
-                        words_of_christ_red=self.session.preferences.words_of_christ_red,
-                    ):
-                        if span.image:
-                            local_offset += len(f"[Image: {span.image}]".encode("utf-8"))
-                            continue
-                        text = span.text.replace("\r", " ").replace("\n", " ")
-                        length = len(text.encode("utf-8"))
-                        if span.link and length:
-                            verse_links.append((local_offset, local_offset + length, span.link))
-                        local_offset += length
-                    links.extend(verse_links)
-                    parts.extend(normalized_parts)
-                    byte_offset = local_offset
+                    parts.extend(verse_parts)
+                    byte_offset += sum(len(text.encode("utf-8")) for text, _style in verse_parts)
                     parts.append(("\n", STYLE_TEXT))
+                    byte_offset += 1
                     byte_offset += 1
             else:
                 message = ("Choose another Bible translation to enable parallel reading." if parallel
