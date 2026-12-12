@@ -892,6 +892,46 @@ def main() -> int:
         assert not frame.parallel_view.IsShown()
         assert isinstance(frame.article_view, BookArticleView)
 
+        # Strong's and morphology tags must remain real Scintilla hotspots
+        # with UTF-8 byte ranges and open the matching dictionary term.
+        from types import SimpleNamespace
+        test_preferences = SimpleNamespace(
+            show_strongs=True, show_morphology=True, words_of_christ_red=True
+        )
+        link_cases = (
+            ("mybible", 43, "<S>2258</S><m>V-IXI-3S</m>",
+             ["sG2258", "mV-IXI-3S"]),
+            ("mybible", 1, "<S>123</S><m>N-NSM</m>",
+             ["sH123", "mN-NSM"]),
+            ("mysword", 43, "<WG2258><WTV-IXI-3S>",
+             ["sG2258", "mV-IXI-3S"]),
+        )
+
+        class _HotspotEvent:
+            def __init__(self, position):
+                self.position = position
+            def GetPosition(self):
+                return self.position
+            def Skip(self):
+                pass
+
+        for fmt, book, raw_markup, expected_links in link_cases:
+            ranges = []
+            segments = segments_from_markup(
+                raw_markup, SimpleNamespace(format=fmt), bible=True,
+                book=book, preferences=test_preferences, link_ranges=ranges,
+            )
+            assert [target for _start, _end, target in ranges] == expected_links
+            render_segments(frame.primary_view, segments)
+            frame._link_ranges[frame.primary_view] = ranges
+            for start, _end, target in ranges:
+                assert frame.primary_view.GetStyleAt(start) == STYLE_LINK
+                frame.on_reader_hotspot(_HotspotEvent(start), frame.primary_view)
+                assert frame.dictionary_term.GetValue() == target[1:]
+                assert frame.study.GetSelection() == 1
+
+        frame.study.SetSelection(0)
+
         # Exercise actual inline-image decoding and memory-backed wxHTML.
         from base64 import b64decode
         from .markup import Span
