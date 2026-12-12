@@ -280,6 +280,8 @@ class ModuleManagerDialog(wx.Dialog):
     def refresh_installed(self, _event=None):
         if self.busy:
             return
+        if _event is not None:
+            self.changed = True
         self.installed = list(self.library.refresh())
         fill_rows(self.installed_view, (
             (m.abbreviation, m.title, TYPE_LABELS.get(m.kind, m.kind), m.path.name)

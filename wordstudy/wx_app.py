@@ -574,16 +574,15 @@ class WordStudyWxFrame(wx.Frame):
 
         scheme_choice.Bind(wx.EVT_CHOICE, update_color_controls)
         update_color_controls()
-        layout.Add(
-            wx.StaticText(
-                dialog,
-                label=(
-                    "Solarized presets include matching link and red-letter accents. "
-                    "Custom lets you choose the reading background and text colours."
-                ),
+        colour_help = wx.StaticText(
+            dialog,
+            label=(
+                "Solarized presets include matching link and red-letter accents. "
+                "Custom lets you choose the reading background and text colours."
             ),
-            0, wx.EXPAND | wx.ALL, 12,
         )
+        colour_help.Wrap(610)
+        layout.Add(colour_help, 0, wx.EXPAND | wx.ALL, 12)
         layout.Add(
             wx.StaticText(
                 dialog,
@@ -594,8 +593,13 @@ class WordStudyWxFrame(wx.Frame):
         online = wx.CheckBox(dialog, label="Enable online module downloads")
         online.SetValue(prefs.online_module_downloads)
         online.SetToolTip("Allow Manage Modules to contact MyBible and MySword.")
-        online_changed = [False]
-        online.Bind(wx.EVT_CHECKBOX, lambda _event: online_changed.__setitem__(0, True))
+        online_changed = False
+
+        def mark_online_changed(_event):
+            nonlocal online_changed
+            online_changed = True
+
+        online.Bind(wx.EVT_CHECKBOX, mark_online_changed)
         layout.Add(online, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
         layout.Add(dialog.CreateButtonSizer(wx.OK | wx.CANCEL),
                    0, wx.EXPAND | wx.ALL, 12)
@@ -605,7 +609,7 @@ class WordStudyWxFrame(wx.Frame):
         if dialog.ShowModal() == wx.ID_OK:
             selected["show_strongs"] = show_strongs.GetValue()
             selected["show_morphology"] = show_morphology.GetValue()
-            if online_changed[0] or online.GetValue() != prefs.online_module_downloads:
+            if online_changed or online.GetValue() != prefs.online_module_downloads:
                 selected["online_module_downloads"] = online.GetValue()
                 selected["module_online_choice_made"] = True
             updated = replace(prefs, **selected)
@@ -1320,6 +1324,25 @@ def main() -> int:
         from .module_downloader import CatalogModule
         from .mysword_downloader import MySwordEntry
         from . import wx_module_manager as manager_module
+
+        # The first-use prompt persists either answer and is not repeated.
+        saved_preferences = frame.session.preferences
+        for answer, allowed in ((wx.ID_NO, False), (wx.ID_YES, True)):
+            frame.session.preferences = replace(
+                saved_preferences, online_module_downloads=False,
+                module_online_choice_made=False,
+            )
+            with patch.object(wx, "MessageDialog") as prompt:
+                prompt.return_value.__enter__.return_value.ShowModal.return_value = answer
+                assert frame.module_online_allowed() is allowed
+                assert frame.module_online_allowed() is allowed
+                prompt.assert_called_once()
+                persisted = frame.session.preference_store.load()
+                assert persisted.module_online_choice_made
+                assert persisted.online_module_downloads is allowed
+        frame.session.preferences = saved_preferences
+        frame.session.preference_store.save(saved_preferences)
+
         with patch.object(manager_module, "fetch_catalog") as myb, \
                 patch.object(manager_module, "fetch_mysword_catalog") as mys:
             with ModuleManagerDialog(frame, frame.session.library, online=False) as manager:
@@ -1356,6 +1379,37 @@ def main() -> int:
                 manager.mysword_kind.SetSelection(1)
                 manager.mysword_selection_changed()
                 assert manager.mysword_view.GetItemCount() == 0
+
+        # Exercise the real background worker and local import/uninstall path
+        # in offline mode, with a disposable SQLite module and no network.
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from time import monotonic, sleep
+        from .modules import Library
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            library = Library(root / "library")
+            sample = root / "sample.bbl.mybible"
+            with sqlite3.connect(sample) as conn:
+                conn.execute("CREATE TABLE Bible (Book INTEGER, Chapter INTEGER, Verse INTEGER, Scripture TEXT)")
+                conn.execute("INSERT INTO Bible VALUES (43, 3, 16, 'Test verse')")
+            with ModuleManagerDialog(frame, library, online=False) as manager:
+                manager.start()
+                manager._install_many([str(sample)], library.import_file, str, network=False)
+                deadline = monotonic() + 10
+                while manager.busy and monotonic() < deadline:
+                    app.Yield()
+                    sleep(0.01)
+                assert not manager.busy
+                assert manager.changed
+                assert manager.installed_view.GetItemCount() == 1
+                manager.installed_view.Select(0)
+                with patch.object(wx, "MessageBox", return_value=wx.YES):
+                    manager.uninstall_selected()
+                assert manager.installed_view.GetItemCount() == 0
+                assert not library.installed
+                assert sample.exists()
 
         # Exercise actual inline-image decoding and memory-backed wxHTML.
         from base64 import b64decode
