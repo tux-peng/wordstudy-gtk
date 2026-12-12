@@ -40,6 +40,11 @@ class BookArticleView(wx.html.HtmlWindow):
             wx.MemoryFSHandler.RemoveFile(name)
         self._files.clear()
 
+    def set_display_font(self, font: wx.Font) -> None:
+        """Set the article's base typeface and point size."""
+        face = font.GetFaceName() or wx.SystemSettings.GetFont(wx.SYS_DEFAULT_GUI_FONT).GetFaceName()
+        self.SetStandardFonts(max(6, font.GetPointSize()), face, face)
+
     def OnOpeningURL(self, kind: int, url: str):
         # The article is built from escaped styled spans; only its own
         # in-memory PNGs are allowed to be loaded.
