@@ -220,7 +220,7 @@ class WordStudyWxFrame(wx.Frame):
         manage = wx.Button(panel, label="Manage")
         controls.Add(manage, 0, wx.RIGHT, 4)
         preferences = wx.Button(panel, label="Preferences")
-        preferences.SetToolTip("Choose fonts and point sizes for reader panes")
+        preferences.SetToolTip("Choose fonts, colours, and Bible text display options")
         controls.Add(preferences, 0)
         preferences.Bind(wx.EVT_BUTTON, self.on_preferences)
 
