@@ -33,7 +33,7 @@ READER_COLOR_SCHEMES = {
     },
 }
 COLOR_SCHEMES = (*READER_COLOR_SCHEMES, "custom")
-_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}\\Z")
+_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
 
 
 def reader_color_values(preferences: "DisplayPreferences") -> dict[str, str]:
