@@ -47,7 +47,7 @@ library search, and shared notes/bookmarks. The main center pane has separate
 navigator lives inside the **Bible** tab only; **Books / Maps** uses the full
 central pane for its own table of contents and wide article reader with **inline, module-local map images** (and an optional full-size image viewer). Commentary,
 Dictionary, Notes and Search remain in the right-hand study notebook, with the
-dictionary lookup field below its module selector.\nThe preview's unused second Bible reader stays hidden until parallel mode is enabled.
+dictionary lookup field below its module selector.\nThe preview's unused second Bible reader stays hidden until parallel mode is enabled. Strong's numbers and morphology codes in the Bible reader are clickable and open the Dictionary tab with the code ready for lookup.
 
 **Not yet migrated:** online MyBible/MySword download dialogs, full rich-text
 hyperlink activation, font/wrapping preferences UI, and a wx-native Windows
