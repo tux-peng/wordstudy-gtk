@@ -64,7 +64,14 @@ def render_segments(view: stc.StyledTextCtrl, segments: list[tuple[str, int]]) -
 
 def segments_from_markup(raw: str, module: Module | None = None, *,
                          bible: bool = False, book: int | None = None,
-                         preferences=None) -> list[tuple[str, int]]:
+                         preferences=None,
+                         link_ranges: list[tuple[int, int, str]] | None = None,
+                         start_offset: int = 0) -> list[tuple[str, int]]:
+    """Convert safe module markup to Scintilla styles and optional link ranges.
+
+    Link offsets are UTF-8 byte positions because Scintilla reports byte
+    offsets, not Python character indexes.
+    """
     options = {}
     if bible and preferences is not None:
         options = dict(
@@ -75,14 +82,22 @@ def segments_from_markup(raw: str, module: Module | None = None, *,
             words_of_christ_red=preferences.words_of_christ_red,
         )
     parts = []
+    offset = start_offset
     for span in styled_spans(raw, bible=bible, **options):
         if span.image:
-            parts.append((f"[Image: {span.image}]", STYLE_LINK))
+            text = f"[Image: {span.image}]"
+            parts.append((text, STYLE_LINK))
+            offset += len(text.encode("utf-8"))
             continue
+        text = span.text
         style = (STYLE_LINK if span.link else STYLE_RED if "red" in span.styles
                  else STYLE_BOLD if "bold" in span.styles or "heading" in span.styles
                  else STYLE_ITALIC if "italic" in span.styles else STYLE_TEXT)
-        parts.append((span.text, style))
+        byte_length = len(text.encode("utf-8"))
+        if span.link and byte_length and link_ranges is not None:
+            link_ranges.append((offset, offset + byte_length, span.link))
+        parts.append((text, style))
+        offset += byte_length
     return parts
 
 
@@ -94,6 +109,7 @@ class WordStudyWxFrame(wx.Frame):
         self._sync_guard = False
         self._note_ref: Reference | None = None
         self._verse_lines: dict[stc.StyledTextCtrl, list[tuple[int, int]]] = {}
+        self._link_ranges: dict[stc.StyledTextCtrl, list[tuple[int, int, str]]] = {}
         self.search_hits = []
         self.book_modules: list[Module] = []
         self.dictionary_modules: list[Module] = []
@@ -331,6 +347,10 @@ class WordStudyWxFrame(wx.Frame):
         for view in (self.primary_view, self.parallel_view):
             view.Bind(stc.EVT_STC_UPDATEUI, lambda event, source=view: self.on_reader_update(event, source))
             view.Bind(stc.EVT_STC_DOUBLECLICK, lambda event, source=view: self.on_reader_click(event, source))
+            view.Bind(
+                stc.EVT_STC_HOTSPOT_CLICK,
+                lambda event, source=view: self.on_reader_hotspot(event, source),
+            )
 
     def message(self, text: str, *, error: bool = False) -> None:
         if error:
@@ -407,24 +427,72 @@ class WordStudyWxFrame(wx.Frame):
         ):
             parts: list[tuple[str, int]] = []
             lines: list[tuple[int, int]] = []
+            links: list[tuple[int, int, str]] = []
+            byte_offset = 0
             if module is not None and (not parallel or self.parallel_toggle.GetValue()):
-                parts.append((module.label + "\n\n", STYLE_BOLD))
+                heading = module.label + "\n\n"
+                parts.append((heading, STYLE_BOLD))
+                byte_offset += len(heading.encode("utf-8"))
                 for verse in self.session.verses(parallel=parallel):
                     line = 2 + len(lines)
                     lines.append((verse.ref.verse, line))
-                    parts.append((f"{verse.ref.verse}  ", STYLE_NUMBER))
-                    for text, style in segments_from_markup(
+                    verse_number = f"{verse.ref.verse}  "
+                    parts.append((verse_number, STYLE_NUMBER))
+                    byte_offset += len(verse_number.encode("utf-8"))
+                    verse_parts = segments_from_markup(
                         verse.raw, module, bible=True, book=ref.book,
                         preferences=self.session.preferences,
+                        link_ranges=links, start_offset=byte_offset,
+                    )
+                    # One logical line per verse is required for verse-based sync.
+                    verse_parts = [
+                        (text.replace("\r", " ").replace("\n", " "), style)
+                        for text, style in verse_parts
+                    ]
+                    # Markup text is normally single-line per verse, but recalculate
+                    # offsets after normalization so clicks still match Scintilla.
+                    links.clear()
+                    verse_parts = segments_from_markup(
+                        verse.raw, module, bible=True, book=ref.book,
+                        preferences=self.session.preferences,
+                        link_ranges=links, start_offset=byte_offset,
+                    )
+                    normalized_parts = []
+                    local_offset = byte_offset
+                    for text, style in verse_parts:
+                        text = text.replace("\r", " ").replace("\n", " ")
+                        normalized_parts.append((text, style))
+                        local_offset += len(text.encode("utf-8"))
+                    # Rebuild the link ranges for this verse using normalized byte offsets.
+                    verse_links: list[tuple[int, int, str]] = []
+                    local_offset = byte_offset
+                    for span in styled_spans(
+                        verse.raw, bible=True,
+                        format=module.format, book=ref.book,
+                        show_strongs=self.session.preferences.show_strongs,
+                        show_morphology=self.session.preferences.show_morphology,
+                        words_of_christ_red=self.session.preferences.words_of_christ_red,
                     ):
-                        # One logical line per verse is required for verse-based sync.
-                        parts.append((text.replace("\r", " ").replace("\n", " "), style))
+                        if span.image:
+                            local_offset += len(f"[Image: {span.image}]".encode("utf-8"))
+                            continue
+                        text = span.text.replace("\r", " ").replace("\n", " ")
+                        length = len(text.encode("utf-8"))
+                        if span.link and length:
+                            verse_links.append((local_offset, local_offset + length, span.link))
+                        local_offset += length
+                    links.extend(verse_links)
+                    parts.extend(normalized_parts)
+                    byte_offset = local_offset
                     parts.append(("\n", STYLE_TEXT))
+                    byte_offset += 1
             else:
-                parts.append(("Choose another Bible translation to enable parallel reading." if parallel
-                              else "Use Import to add a Bible module.", STYLE_TEXT))
+                message = ("Choose another Bible translation to enable parallel reading." if parallel
+                           else "Use Import to add a Bible module.")
+                parts.append((message, STYLE_TEXT))
             render_segments(view, parts)
             self._verse_lines[view] = lines
+            self._link_ranges[view] = links
         self.refresh_commentary()
         self.refresh_note()
         if self.sync_check.GetValue() and self.parallel_toggle.GetValue():
@@ -517,6 +585,32 @@ class WordStudyWxFrame(wx.Frame):
             self.refresh_commentary()
         event.Skip()
 
+    def on_reader_hotspot(self, event, source: stc.StyledTextCtrl) -> None:
+        """Open Strong's or morphology links in the Dictionary study tab."""
+        position = event.GetPosition()
+        target = next(
+            (link for start, end, link in self._link_ranges.get(source, [])
+             if start <= position < end),
+            None,
+        )
+        if target and target.startswith("s") and len(target) > 2 and target[1] in ("G", "H"):
+            self.open_dictionary_term(target[1:])
+        elif target and target.startswith("m") and len(target) > 1:
+            self.open_dictionary_term(target[1:])
+        event.Skip()
+
+    def open_dictionary_term(self, term: str) -> None:
+        """Show the selected dictionary and look up a clicked Strong's/morph code."""
+        term = term.strip()
+        if not term:
+            return
+        if self.dictionary_modules and self.dictionary_choice.GetSelection() < 0:
+            self.dictionary_choice.SetSelection(0)
+        self.dictionary_term.ChangeValue(term)
+        self.study.SetSelection(1)  # Dictionary
+        self.dictionary_term.SetFocus()
+        self.lookup_dictionary()
+
     def on_go(self, event) -> None:
         self.navigate(self.ref_entry.GetValue())
 
@@ -561,15 +655,21 @@ class WordStudyWxFrame(wx.Frame):
         index = self.dictionary_choice.GetSelection()
         term = self.dictionary_term.GetValue().strip()
         parts = []
-        if 0 <= index < len(self.dictionary_modules) and term:
+        if not self.dictionary_modules:
+            parts.append(("Import a dictionary module to look up Strong's numbers and morphology codes.", STYLE_TEXT))
+        elif 0 <= index < len(self.dictionary_modules) and term:
             try:
                 for hit in self.session.library.dictionary(self.dictionary_modules[index], term):
                     parts.append((hit.title + "\n", STYLE_BOLD))
                     parts.extend(segments_from_markup(hit.raw))
                     parts.append(("\n\n", STYLE_TEXT))
+                if not parts:
+                    parts.append((f"No dictionary entry for “{term}”.", STYLE_TEXT))
             except (ModuleError, sqlite3.DatabaseError) as exc:
                 parts.append((str(exc), STYLE_TEXT))
-        render_segments(self.dictionary_view, parts or [("Enter a word or Strong's number to look up.", STYLE_TEXT)])
+        else:
+            parts.append(("Enter a word or Strong's number to look up.", STYLE_TEXT))
+        render_segments(self.dictionary_view, parts)
 
     def on_book_module(self, event) -> None:
         self.refresh_topics()
