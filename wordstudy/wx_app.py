@@ -14,7 +14,7 @@ import wx.stc as stc
 from .markup import plain_text, styled_spans
 from .wx_book_view import BookArticleView
 from .modules import Module, ModuleError
-from .preferences import COLOR_SCHEMES, READER_COLOR_SCHEMES, DisplayPreferences, reader_color_values
+from .preferences import COLOR_SCHEMES, DisplayPreferences, reader_color_values
 from .reader_service import ReaderSession
 from .references import BOOKS, Reference
 
@@ -1201,6 +1201,39 @@ def main() -> int:
         assert frame.commentary_view.StyleGetSize(STYLE_TEXT) == 12
         assert frame.notes_edit.GetFont().GetPointSize() == 14
         assert frame.chapter_title.GetFont().GetPointSize() == 20
+        frame.session.preferences = original_fonts
+        frame.apply_display_preferences()
+
+        # Solarized presets and custom colors reach every reader backend,
+        # including the wxHTML book/article view.
+        frame.session.preferences = replace(
+            original_fonts, color_scheme="solarized-dark"
+        )
+        frame.apply_display_preferences()
+        assert frame.primary_view.StyleGetBack(STYLE_TEXT).GetAsString(
+            wx.C2S_HTML_SYNTAX
+        ).lower() == "#002b36"
+        assert frame.primary_view.StyleGetFore(STYLE_TEXT).GetAsString(
+            wx.C2S_HTML_SYNTAX
+        ).lower() == "#839496"
+        frame.article_view.show_message("Solarized dark preview")
+        assert 'bgcolor="#002b36"' in frame.article_view._article_html
+        assert 'text="#839496"' in frame.article_view._article_html
+
+        frame.session.preferences = replace(
+            original_fonts, color_scheme="custom",
+            custom_background="#123456", custom_text="#abcdef",
+        )
+        frame.apply_display_preferences()
+        assert frame.primary_view.StyleGetBack(STYLE_TEXT).GetAsString(
+            wx.C2S_HTML_SYNTAX
+        ).lower() == "#123456"
+        assert frame.notes_edit.GetBackgroundColour().GetAsString(
+            wx.C2S_HTML_SYNTAX
+        ).lower() == "#123456"
+        frame.article_view.show_message("Custom color preview")
+        assert 'bgcolor="#123456"' in frame.article_view._article_html
+        assert 'text="#abcdef"' in frame.article_view._article_html
         frame.session.preferences = original_fonts
         frame.apply_display_preferences()
 
