@@ -1210,10 +1210,10 @@ def main() -> int:
             original_fonts, color_scheme="solarized-dark"
         )
         frame.apply_display_preferences()
-        assert frame.primary_view.StyleGetBack(STYLE_TEXT).GetAsString(
+        assert frame.primary_view.GetBackgroundColour().GetAsString(
             wx.C2S_HTML_SYNTAX
         ).lower() == "#002b36"
-        assert frame.primary_view.StyleGetFore(STYLE_TEXT).GetAsString(
+        assert frame.primary_view.GetForegroundColour().GetAsString(
             wx.C2S_HTML_SYNTAX
         ).lower() == "#839496"
         frame.article_view.show_message("Solarized dark preview")
