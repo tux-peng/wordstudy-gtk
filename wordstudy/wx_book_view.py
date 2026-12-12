@@ -28,6 +28,10 @@ class BookArticleView(wx.html.HtmlWindow):
         self.SetBorders(8)
         self._files: list[str] = []
         self._article_html = ""
+        self._background_color = "#ffffff"
+        self._text_color = "#181818"
+        self._link_color = "#326cb0"
+        self._red_color = "#b41e2a"
         self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
 
     def _on_destroy(self, event: wx.WindowDestroyEvent) -> None:
@@ -45,6 +49,17 @@ class BookArticleView(wx.html.HtmlWindow):
         face = font.GetFaceName() or wx.SystemSettings.GetFont(wx.SYS_DEFAULT_GUI_FONT).GetFaceName()
         self.SetStandardFonts(max(6, font.GetPointSize()), face, face)
 
+    def set_display_colors(self, background: str, text: str,
+                           link: str, red: str) -> None:
+        """Set reader colors used by the native HTML article renderer."""
+        self._background_color = background
+        self._text_color = text
+        self._link_color = link
+        self._red_color = red
+        self.SetBackgroundColour(wx.Colour(background))
+        self.SetForegroundColour(wx.Colour(text))
+        self.Refresh()
+
     def OnOpeningURL(self, kind: int, url: str):
         # The article is built from escaped styled spans; only its own
         # in-memory PNGs are allowed to be loaded.
@@ -57,8 +72,12 @@ class BookArticleView(wx.html.HtmlWindow):
                      image_resource: Callable[[str], bytes | None] | None = None) -> None:
         """Render safe markup with any module-local images inline, scaled to fit."""
         new_files: list[str] = []
-        pieces = ['<html><body bgcolor="#ffffff" text="#181818">',
-                  f'<h3>{html.escape(title)}</h3>']
+        pieces = [
+            '<html><body '
+            f'bgcolor="{html.escape(self._background_color, quote=True)}" '
+            f'text="{html.escape(self._text_color, quote=True)}">',
+            f'<h3>{html.escape(title)}</h3>',
+        ]
         image_width = max(240, self.GetClientSize().width - 32)
         for span in spans:
             if span.image:
@@ -99,10 +118,10 @@ class BookArticleView(wx.html.HtmlWindow):
             if "italic" in styles:
                 content = f"<i>{content}</i>"
             if "red" in styles:
-                content = f'<font color="#b41e2a">{content}</font>'
+                content = f'<font color="{self._red_color}">{content}</font>'
             # Don't follow external URLs embedded in third-party modules.
             if span.link:
-                content = f'<u><font color="#326cb0">{content}</font></u>'
+                content = f'<u><font color="{self._link_color}">{content}</font></u>'
             pieces.append(content)
 
         pieces.append("</body></html>")
