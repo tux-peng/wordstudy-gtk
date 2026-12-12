@@ -14,7 +14,7 @@ import wx.stc as stc
 from .markup import plain_text, styled_spans
 from .wx_book_view import BookArticleView
 from .modules import Module, ModuleError
-from .preferences import DisplayPreferences
+from .preferences import COLOR_SCHEMES, READER_COLOR_SCHEMES, DisplayPreferences, reader_color_values
 from .reader_service import ReaderSession
 from .references import BOOKS, Reference
 
@@ -67,6 +67,24 @@ def font_description_from_wx(font: wx.Font) -> str:
 def font_button_label(description: str) -> str:
     font = font_from_description(description)
     return f"{font.GetFaceName() or 'System'} — {font.GetPointSize()} pt"
+
+
+COLOR_SCHEME_LABELS = {
+    "default": "Default",
+    "solarized-light": "Solarized Light",
+    "solarized-dark": "Solarized Dark",
+    "custom": "Custom",
+}
+
+
+def set_color_button(button: wx.Button, value: str) -> None:
+    """Show a hex color as a readable native button swatch."""
+    color = wx.Colour(value)
+    button.SetLabel(value.upper())
+    button.SetBackgroundColour(color)
+    brightness = color.Red() * 299 + color.Green() * 587 + color.Blue() * 114
+    button.SetForegroundColour(wx.BLACK if brightness >= 145000 else wx.WHITE)
+    button.Refresh()
 
 
 def make_reader(parent: wx.Window) -> stc.StyledTextCtrl:
@@ -383,47 +401,70 @@ class WordStudyWxFrame(wx.Frame):
         self.search_list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_search_open)
 
     def apply_display_preferences(self) -> None:
-        """Apply saved fonts, point sizes, and reader wrapping to all panes."""
+        """Apply saved fonts, point sizes, wrapping, and reader colors."""
         prefs = self.session.preferences
         bible_font = font_from_description(prefs.bible_font)
         study_font = font_from_description(prefs.study_font)
         notes_font = font_from_description(prefs.notes_font)
         title_font = font_from_description(prefs.title_font)
+        palette = reader_color_values(prefs)
+        background = wx.Colour(palette["background"])
+        foreground = wx.Colour(palette["text"])
 
-        for view in (self.primary_view, self.parallel_view):
-            for style in range(STYLE_LINK + 1):
-                view.StyleSetFont(style, bible_font)
-            view.StyleSetBold(STYLE_NUMBER, True)
-            view.StyleSetBold(STYLE_BOLD, True)
-            view.StyleSetItalic(STYLE_ITALIC, True)
-            view.SetWrapMode(
-                stc.STC_WRAP_WORD if prefs.wrap_bible else stc.STC_WRAP_NONE
-            )
-
-        for view in (self.commentary_view, self.dictionary_view):
-            for style in range(STYLE_LINK + 1):
-                view.StyleSetFont(style, study_font)
-            view.StyleSetBold(STYLE_NUMBER, True)
-            view.StyleSetBold(STYLE_BOLD, True)
-            view.StyleSetItalic(STYLE_ITALIC, True)
-            view.SetWrapMode(
-                stc.STC_WRAP_WORD if prefs.wrap_study else stc.STC_WRAP_NONE
-            )
+        for views, font, wrapping in (
+            ((self.primary_view, self.parallel_view), bible_font, prefs.wrap_bible),
+            ((self.commentary_view, self.dictionary_view), study_font, prefs.wrap_study),
+        ):
+            for view in views:
+                view.SetBackgroundColour(background)
+                view.SetForegroundColour(foreground)
+                view.StyleSetBackground(stc.STC_STYLE_DEFAULT, background)
+                view.StyleSetForeground(stc.STC_STYLE_DEFAULT, foreground)
+                view.StyleClearAll()
+                for style in range(STYLE_LINK + 1):
+                    view.StyleSetFont(style, font)
+                    view.StyleSetBackground(style, background)
+                    view.StyleSetForeground(style, foreground)
+                view.StyleSetForeground(STYLE_NUMBER, wx.Colour(palette["number"]))
+                view.StyleSetForeground(STYLE_RED, wx.Colour(palette["red"]))
+                view.StyleSetForeground(STYLE_LINK, wx.Colour(palette["link"]))
+                view.StyleSetBold(STYLE_NUMBER, True)
+                view.StyleSetBold(STYLE_BOLD, True)
+                view.StyleSetItalic(STYLE_ITALIC, True)
+                view.StyleSetUnderline(STYLE_LINK, True)
+                view.StyleSetHotSpot(STYLE_LINK, True)
+                view.SetCaretForeground(foreground)
+                view.SetWrapMode(
+                    stc.STC_WRAP_WORD if wrapping else stc.STC_WRAP_NONE
+                )
+                view.Refresh()
 
         self.notes_edit.SetFont(notes_font)
+        self.notes_edit.SetBackgroundColour(background)
+        self.notes_edit.SetForegroundColour(foreground)
+        self.note_label.SetForegroundColour(foreground)
         self.chapter_title.SetFont(title_font)
+        self.chapter_title.SetBackgroundColour(background)
+        self.chapter_title.SetForegroundColour(foreground)
         self.article_view.set_display_font(study_font)
+        self.article_view.set_display_colors(
+            palette["background"], palette["text"],
+            palette["link"], palette["red"],
+        )
         self.Layout()
 
     def on_preferences(self, event) -> None:
-        """Choose typefaces and point sizes for each reader area."""
+        """Choose reader fonts, point sizes, and a coordinated color palette."""
         prefs = self.session.preferences
         selected = {
             key: getattr(prefs, key)
-            for key in ("bible_font", "study_font", "notes_font", "title_font")
+            for key in (
+                "bible_font", "study_font", "notes_font", "title_font",
+                "color_scheme", "custom_background", "custom_text",
+            )
         }
         dialog = wx.Dialog(
-            self, title="Display Preferences", size=(590, 330),
+            self, title="Display Preferences", size=(650, 500),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         layout = wx.BoxSizer(wx.VERTICAL)
@@ -456,17 +497,82 @@ class WordStudyWxFrame(wx.Frame):
                     self._choose_preference_font(dialog, field, control, selected),
             )
             grid.Add(button, 1, wx.EXPAND)
-        layout.Add(grid, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
+        layout.Add(grid, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
+
+        layout.Add(wx.StaticLine(dialog), 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12)
+        layout.Add(
+            wx.StaticText(dialog, label="Reading colours"),
+            0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12,
+        )
+        scheme_row = wx.BoxSizer(wx.HORIZONTAL)
+        layout.Add(scheme_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
+        scheme_row.Add(
+            wx.StaticText(dialog, label="Colour scheme:"),
+            0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10,
+        )
+        scheme_choice = wx.Choice(
+            dialog,
+            choices=[COLOR_SCHEME_LABELS[key] for key in COLOR_SCHEMES],
+        )
+        scheme_choice.SetSelection(COLOR_SCHEMES.index(selected["color_scheme"]))
+        scheme_row.Add(scheme_choice, 1, wx.EXPAND)
+
+        color_grid = wx.FlexGridSizer(0, 2, 8, 12)
+        color_grid.AddGrowableCol(1, 1)
+        layout.Add(color_grid, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
+        color_buttons = {}
+        for key, label in (
+            ("custom_background", "Background colour"),
+            ("custom_text", "Text colour"),
+        ):
+            color_grid.Add(
+                wx.StaticText(dialog, label=label),
+                0, wx.ALIGN_CENTER_VERTICAL,
+            )
+            button = wx.Button(dialog, label=selected[key], size=(180, -1))
+            button.SetMinSize((180, -1))
+            button.SetToolTip("Choose a custom reader colour")
+            color_buttons[key] = button
+            button.Bind(
+                wx.EVT_BUTTON,
+                lambda _evt, field=key, control=button:
+                    self._choose_preference_color(
+                        dialog, field, control, selected, scheme_choice,
+                        update_color_controls,
+                    ),
+            )
+            color_grid.Add(button, 1, wx.EXPAND)
+
+        def update_color_controls(_event=None) -> None:
+            selected["color_scheme"] = COLOR_SCHEMES[scheme_choice.GetSelection()]
+            palette = reader_color_values(replace(prefs, **selected))
+            for key, button in color_buttons.items():
+                palette_key = "background" if key == "custom_background" else "text"
+                set_color_button(button, palette[palette_key])
+                button.Enable(selected["color_scheme"] == "custom")
+
+        scheme_choice.Bind(wx.EVT_CHOICE, update_color_controls)
+        update_color_controls()
         layout.Add(
             wx.StaticText(
                 dialog,
-                label="Changes are saved to preferences.json and shared with the GTK frontend.",
+                label=(
+                    "Solarized presets include matching link and red-letter accents. "
+                    "Custom lets you choose the reading background and text colours."
+                ),
             ),
             0, wx.EXPAND | wx.ALL, 12,
         )
+        layout.Add(
+            wx.StaticText(
+                dialog,
+                label="Changes are saved in preferences.json.",
+            ),
+            0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12,
+        )
         layout.Add(dialog.CreateButtonSizer(wx.OK | wx.CANCEL),
                    0, wx.EXPAND | wx.ALL, 12)
-        dialog.SetMinSize((540, 300))
+        dialog.SetMinSize((580, 450))
         dialog.Layout()
         if dialog.ShowModal() == wx.ID_OK:
             updated = replace(prefs, **selected)
@@ -483,6 +589,24 @@ class WordStudyWxFrame(wx.Frame):
             if self.current_article:
                 self.on_topic_selected(None)
         dialog.Destroy()
+
+    @staticmethod
+    def _choose_preference_color(parent, key, button, selected,
+                                 scheme_choice, refresh_controls) -> None:
+        data = wx.ColourData()
+        data.SetChooseFull(True)
+        data.SetColour(wx.Colour(selected[key]))
+        picker = wx.ColourDialog(parent, data)
+        try:
+            if picker.ShowModal() == wx.ID_OK:
+                colour = picker.GetColourData().GetColour()
+                if colour.IsOk():
+                    selected[key] = colour.GetAsString(wx.C2S_HTML_SYNTAX).lower()
+                    selected["color_scheme"] = "custom"
+                    scheme_choice.SetSelection(COLOR_SCHEMES.index("custom"))
+                    refresh_controls()
+        finally:
+            picker.Destroy()
 
     @staticmethod
     def _choose_preference_font(parent, key, button, selected) -> None:
