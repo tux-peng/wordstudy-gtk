@@ -450,7 +450,6 @@ class WordStudyWxFrame(wx.Frame):
                     byte_offset += sum(len(text.encode("utf-8")) for text, _style in verse_parts)
                     parts.append(("\n", STYLE_TEXT))
                     byte_offset += 1
-                    byte_offset += 1
             else:
                 message = ("Choose another Bible translation to enable parallel reading." if parallel
                            else "Use Import to add a Bible module.")
