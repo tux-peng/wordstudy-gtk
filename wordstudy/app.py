@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
+from dataclasses import replace
 import sqlite3
 from typing import Callable
 
@@ -526,7 +527,8 @@ class StudyWindow(Gtk.ApplicationWindow):
         dialog.show_all()
         response = dialog.run()
         if response == Gtk.ResponseType.OK:
-            updated = DisplayPreferences()
+            # Preserve wx-only reader color settings while editing shared fonts.
+            updated = replace(self.preferences)
             for key, _ in rows:
                 setattr(updated, key, controls[key].get_font_name())
             for key, _ in (*wrap_options, *bible_options):
