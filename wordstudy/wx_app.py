@@ -1275,6 +1275,24 @@ def main() -> int:
             ("mysword", 43, "<WG2258><WTV-IXI-3S>",
              ["sG2258", "mV-IXI-3S"]),
         )
+        # Each display option is independent: hiding one tag type must leave
+        # the other visible and clickable for both module formats.
+        for fmt, book, raw_markup, expected_links in link_cases:
+            strong_link, morph_link = expected_links
+            for options, remaining in (
+                ({"show_strongs": False, "show_morphology": True}, morph_link),
+                ({"show_strongs": True, "show_morphology": False}, strong_link),
+            ):
+                filtered_preferences = SimpleNamespace(
+                    **options, words_of_christ_red=True
+                )
+                filtered_ranges = []
+                filtered_parts = segments_from_markup(
+                    raw_markup, SimpleNamespace(format=fmt), bible=True,
+                    book=book, preferences=filtered_preferences,
+                    link_ranges=filtered_ranges,
+                )
+                assert [target for _start, _end, target in filtered_ranges] == [remaining]
 
         class _HotspotEvent:
             def __init__(self, position):
