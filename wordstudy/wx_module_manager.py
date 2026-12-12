@@ -63,7 +63,7 @@ class ModuleManagerDialog(wx.Dialog):
     """One modal manager; only one library/network job can run at a time."""
 
     def __init__(self, parent, library, *, online=False):
-        super().__init__(parent, title="Manage Modules", size=(1000, 650),
+        super().__init__(parent, title="Add/Remove Modules", size=(1000, 650),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.library = library
         self.online = bool(online)

@@ -216,10 +216,8 @@ class WordStudyWxFrame(wx.Frame):
         controls.Add(prev, 0, wx.RIGHT, 2)
         nxt = wx.Button(panel, label="▶")
         controls.Add(nxt, 0, wx.RIGHT, 6)
-        manage = wx.Button(panel, label="Manage")
-        controls.Add(manage, 0, wx.RIGHT, 4)
         preferences = wx.Button(panel, label="Preferences")
-        preferences.SetToolTip("Choose fonts, colours, and Bible text display options")
+        preferences.SetToolTip("Display options and Add/Remove Modules")
         controls.Add(preferences, 0)
         preferences.Bind(wx.EVT_BUTTON, self.on_preferences)
 
@@ -237,30 +235,26 @@ class WordStudyWxFrame(wx.Frame):
         bible_layout = wx.BoxSizer(wx.VERTICAL)
         bible_page.SetSizer(bible_layout)
 
-        self.bible_nav_split = wx.SplitterWindow(
-            bible_page, style=wx.SP_LIVE_UPDATE | wx.SP_3D
-        )
-        self.bible_nav_split.SetMinimumPaneSize(125)
-        bible_layout.Add(self.bible_nav_split, 1, wx.EXPAND)
+        # Compact cascading selectors leave the full Bible pane for reading.
+        navigation = wx.BoxSizer(wx.HORIZONTAL)
+        self.bible_book_choice = wx.Choice(bible_page)
+        self.chapter_choice = wx.Choice(bible_page)
+        self.verse_choice = wx.Choice(bible_page)
+        for label, choice, width, proportion in (
+            ("Book:", self.bible_book_choice, 145, 1),
+            ("Chapter:", self.chapter_choice, 70, 0),
+            ("Verse:", self.verse_choice, 70, 0),
+        ):
+            navigation.Add(wx.StaticText(bible_page, label=label),
+                           0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
+            choice.SetMinSize((width, -1))
+            navigation.Add(choice, proportion, wx.EXPAND | wx.RIGHT, 10)
+        bible_layout.Add(navigation, 0, wx.EXPAND | wx.ALL, 6)
 
-        nav_panel = wx.Panel(self.bible_nav_split)
-        sidebar = wx.BoxSizer(wx.VERTICAL)
-        nav_panel.SetSizer(sidebar)
-        sidebar.Add(wx.StaticText(nav_panel, label="BOOKS"), 0, wx.ALL, 8)
-        self.book_list = wx.ListBox(nav_panel)
-        sidebar.Add(self.book_list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
-        chapters = wx.BoxSizer(wx.HORIZONTAL)
-        sidebar.Add(chapters, 0, wx.ALL | wx.EXPAND, 8)
-        chapters.Add(wx.StaticText(nav_panel, label="Chapter"),
-                     1, wx.ALIGN_CENTER_VERTICAL)
-        self.chapter_spin = wx.SpinCtrl(
-            nav_panel, min=1, max=150, initial=1, size=(80, -1)
-        )
-        chapters.Add(self.chapter_spin, 0)
-
-        reader_panel = wx.Panel(self.bible_nav_split)
+        reader_panel = wx.Panel(bible_page)
         reader_layout = wx.BoxSizer(wx.VERTICAL)
         reader_panel.SetSizer(reader_layout)
+        bible_layout.Add(reader_panel, 1, wx.EXPAND)
         self.chapter_title = wx.StaticText(
             reader_panel, label="Import a Bible module to start"
         )
@@ -276,14 +270,13 @@ class WordStudyWxFrame(wx.Frame):
         # child explicitly or wxGTK can paint it over the Bible on startup.
         self.parallel_view.Hide()
         self.reader_split.Initialize(self.primary_view)
-        self.bible_nav_split.SplitVertically(nav_panel, reader_panel, 190)
 
         self._build_books_tab()
 
         self.study = wx.Notebook(right)
         right.SplitVertically(self.main_tabs, self.study, 790)
         self._build_study()
-        self._bind_events(go, prev, nxt, manage)
+        self._bind_events(go, prev, nxt)
 
     def _build_books_tab(self) -> None:
         """Give books and map collections the full central reader width."""
@@ -464,7 +457,7 @@ class WordStudyWxFrame(wx.Frame):
             )
         }
         dialog = wx.Dialog(
-            self, title="Display Preferences", size=(680, 640),
+            self, title="Preferences", size=(680, 660),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         layout = wx.BoxSizer(wx.VERTICAL)
@@ -592,7 +585,7 @@ class WordStudyWxFrame(wx.Frame):
         )
         online = wx.CheckBox(dialog, label="Enable online module downloads")
         online.SetValue(prefs.online_module_downloads)
-        online.SetToolTip("Allow Manage Modules to contact MyBible and MySword.")
+        online.SetToolTip("Allow Add/Remove Modules to contact MyBible and MySword.")
         online_changed = False
 
         def mark_online_changed(_event):
@@ -600,7 +593,25 @@ class WordStudyWxFrame(wx.Frame):
             online_changed = True
 
         online.Bind(wx.EVT_CHECKBOX, mark_online_changed)
-        layout.Add(online, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+        modules = wx.StaticBoxSizer(wx.VERTICAL, dialog, "Modules")
+        modules.Add(online, 0, wx.ALL, 6)
+        add_remove = wx.Button(dialog, label="Add/Remove Modules")
+        modules.Add(add_remove, 0, wx.ALL, 6)
+
+        def open_modules(_event):
+            nonlocal online_changed
+            # Module operations are immediate. Apply only the network setting
+            # before opening the manager, leaving display edits pending.
+            current = self.session.preferences
+            if online_changed or online.GetValue() != current.online_module_downloads:
+                self.save_module_online_choice(online.GetValue())
+            self.on_manage(None, parent=dialog)
+            online.SetValue(self.session.preferences.online_module_downloads)
+            online_changed = False
+
+        add_remove.Bind(wx.EVT_BUTTON, open_modules)
+        add_remove.SetToolTip("Import, download or uninstall Bible study modules")
+        layout.Add(modules, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
         layout.Add(dialog.CreateButtonSizer(wx.OK | wx.CANCEL),
                    0, wx.EXPAND | wx.ALL, 12)
         dialog.SetMinSize((680, 620))
@@ -609,10 +620,11 @@ class WordStudyWxFrame(wx.Frame):
         if dialog.ShowModal() == wx.ID_OK:
             selected["show_strongs"] = show_strongs.GetValue()
             selected["show_morphology"] = show_morphology.GetValue()
-            if online_changed or online.GetValue() != prefs.online_module_downloads:
+            current = self.session.preferences
+            if online_changed or online.GetValue() != current.online_module_downloads:
                 selected["online_module_downloads"] = online.GetValue()
                 selected["module_online_choice_made"] = True
-            updated = replace(prefs, **selected)
+            updated = replace(current, **selected)
             self.session.preferences = updated
             self.apply_display_preferences()
             try:
@@ -660,7 +672,7 @@ class WordStudyWxFrame(wx.Frame):
         finally:
             picker.Destroy()
 
-    def _bind_events(self, go, prev, nxt, manage):
+    def _bind_events(self, go, prev, nxt):
         self.bible_choice.Bind(wx.EVT_CHOICE, self.on_bible_change)
         self.parallel_choice.Bind(wx.EVT_CHOICE, self.on_parallel_choice)
         self.parallel_toggle.Bind(wx.EVT_CHECKBOX, self.on_parallel_toggle)
@@ -669,9 +681,9 @@ class WordStudyWxFrame(wx.Frame):
         go.Bind(wx.EVT_BUTTON, self.on_go)
         prev.Bind(wx.EVT_BUTTON, lambda evt: self.move_chapter(-1))
         nxt.Bind(wx.EVT_BUTTON, lambda evt: self.move_chapter(1))
-        manage.Bind(wx.EVT_BUTTON, self.on_manage)
-        self.book_list.Bind(wx.EVT_LISTBOX, self.on_book_selected)
-        self.chapter_spin.Bind(wx.EVT_SPINCTRL, self.on_chapter_selected)
+        self.bible_book_choice.Bind(wx.EVT_CHOICE, self.on_book_selected)
+        self.chapter_choice.Bind(wx.EVT_CHOICE, self.on_chapter_selected)
+        self.verse_choice.Bind(wx.EVT_CHOICE, self.on_verse_selected)
         for view in (self.primary_view, self.parallel_view):
             view.Bind(stc.EVT_STC_UPDATEUI, lambda event, source=view: self.on_reader_update(event, source))
             view.Bind(stc.EVT_STC_DOUBLECLICK, lambda event, source=view: self.on_reader_click(event, source))
@@ -715,19 +727,70 @@ class WordStudyWxFrame(wx.Frame):
                     index = next((i for i,m in enumerate(modules) if m.label == old), 0)
                     choice.SetSelection(index)
             self.refresh_topics()
-            self.refresh_book_list()
         finally:
             self._updating = False
         self.adjust_parallel()
         self.render_chapter()
 
-    def refresh_book_list(self) -> None:
+    @staticmethod
+    def _set_reference_choice(choice, values, labels, current):
+        if choice.GetItems() != labels:
+            choice.SetItems(labels)
+        choice.SetSelection(values.index(current) if current in values else wx.NOT_FOUND)
+        choice.Enable(bool(values))
+
+    def refresh_reference_choices(self) -> None:
+        """Use actual module contents, including sparse chapters and verses."""
         bible = self.session.bible
-        books = self.session.library.books(bible) if bible else []
-        self.book_numbers = books
-        self.book_list.SetItems([BOOKS[b-1] for b in books])
-        if self.session.reference.book in books:
-            self.book_list.SetSelection(books.index(self.session.reference.book))
+        ref = self.session.reference
+        previous = self._updating
+        self._updating = True
+        try:
+            self.book_numbers = self.session.library.books(bible) if bible else []
+            self.chapter_numbers = (
+                self.session.library.chapters(bible, ref.book)
+                if bible and ref.book in self.book_numbers else []
+            )
+            self.verse_numbers = [
+                number for number, _line in self._verse_lines.get(self.primary_view, [])
+            ] if bible else []
+            self._set_reference_choice(
+                self.bible_book_choice, self.book_numbers,
+                [BOOKS[number - 1] for number in self.book_numbers], ref.book,
+            )
+            self._set_reference_choice(
+                self.chapter_choice, self.chapter_numbers,
+                [str(number) for number in self.chapter_numbers], ref.chapter,
+            )
+            self._set_reference_choice(
+                self.verse_choice, self.verse_numbers,
+                [str(number) for number in self.verse_numbers], ref.verse,
+            )
+            self.ref_entry.ChangeValue(str(ref))
+            self.chapter_title.SetLabel(
+                f"{ref}  ·  {bible.label}" if bible else
+                "Add a Bible module in Preferences to start"
+            )
+        finally:
+            self._updating = previous
+
+    def scroll_to_reference(self) -> None:
+        """Reveal the selected verse in each visible translation."""
+        previous = self._sync_guard
+        self._sync_guard = True
+        try:
+            for view in (self.primary_view, self.parallel_view):
+                if view is self.parallel_view and not self.reader_split.IsSplit():
+                    continue
+                lines = self._verse_lines.get(view, [])
+                if not lines:
+                    continue
+                verse = self.session.reference.verse
+                line = min(lines, key=lambda item: abs(item[0] - verse))[1]
+                view.GotoLine(line)
+                view.SetFirstVisibleLine(view.VisibleFromDocLine(line))
+        finally:
+            self._sync_guard = previous
 
     def navigate(self, ref: Reference | str) -> None:
         try:
@@ -735,20 +798,12 @@ class WordStudyWxFrame(wx.Frame):
             self.session.navigate(ref)
             self.main_tabs.SetSelection(0)  # References always open in the Bible tab.
             self.render_chapter()
-            self.refresh_book_list()
         except (ValueError, ModuleError, sqlite3.DatabaseError) as exc:
             self.message(str(exc), error=True)
 
     def render_chapter(self) -> None:
         ref = self.session.reference
         bible = self.session.bible
-        self.ref_entry.ChangeValue(str(ref))
-        self.chapter_title.SetLabel(f"{ref}  ·  {bible.label}" if bible else "Import a Bible module to start")
-        self._updating = True
-        try:
-            self.chapter_spin.SetValue(ref.chapter)
-        finally:
-            self._updating = False
         for view, module, parallel in (
             (self.primary_view, bible, False),
             (self.parallel_view, self.session.parallel_bible, True),
@@ -779,11 +834,13 @@ class WordStudyWxFrame(wx.Frame):
                     byte_offset += 1
             else:
                 message = ("Choose another Bible translation to enable parallel reading." if parallel
-                           else "Use Import to add a Bible module.")
+                           else "Open Preferences → Add/Remove Modules to add a Bible.")
                 parts.append((message, STYLE_TEXT))
             render_segments(view, parts)
             self._verse_lines[view] = lines
             self._link_ranges[view] = links
+        self.refresh_reference_choices()
+        self.scroll_to_reference()
         self.refresh_commentary()
         self.refresh_note()
         if self.sync_check.GetValue() and self.parallel_toggle.GetValue():
@@ -872,6 +929,7 @@ class WordStudyWxFrame(wx.Frame):
             self.save_note()
             self.session.reference = Reference(
                 self.session.reference.book, self.session.reference.chapter, verse)
+            self.refresh_reference_choices()
             self.refresh_note()
             self.refresh_commentary()
         event.Skip()
@@ -909,24 +967,50 @@ class WordStudyWxFrame(wx.Frame):
         try:
             self.save_note()
             self.session.move_chapter(delta)
+            self.main_tabs.SetSelection(0)
             self.render_chapter()
-            self.refresh_book_list()
         except (ValueError, ModuleError, sqlite3.DatabaseError) as exc:
             self.message(str(exc), error=True)
 
+    def _navigate_chapter_start(self, book: int, chapter: int) -> None:
+        # Some modules contain only a subset of verses, not necessarily verse 1.
+        try:
+            verses = self.session.library.verses(self.session.bible, book, chapter)
+            self.navigate(Reference(book, chapter, verses[0].ref.verse if verses else 1))
+        except (ValueError, ModuleError, sqlite3.DatabaseError) as exc:
+            self.message(str(exc), error=True)
+            self.refresh_reference_choices()
+
     def on_book_selected(self, event) -> None:
-        if self._updating:
+        if self._updating or not self.session.bible:
             return
-        index = self.book_list.GetSelection()
+        index = self.bible_book_choice.GetSelection()
         if 0 <= index < len(self.book_numbers):
             book = self.book_numbers[index]
             chapters = self.session.library.chapters(self.session.bible, book)
             if chapters:
-                self.navigate(Reference(book, chapters[0]))
+                self._navigate_chapter_start(book, chapters[0])
 
     def on_chapter_selected(self, event) -> None:
-        if not self._updating:
-            self.navigate(Reference(self.session.reference.book, self.chapter_spin.GetValue()))
+        if self._updating or not self.session.bible:
+            return
+        index = self.chapter_choice.GetSelection()
+        if 0 <= index < len(self.chapter_numbers):
+            self._navigate_chapter_start(self.session.reference.book, self.chapter_numbers[index])
+
+    def on_verse_selected(self, event) -> None:
+        if self._updating or not self.session.bible:
+            return
+        index = self.verse_choice.GetSelection()
+        if 0 <= index < len(self.verse_numbers):
+            self.save_note()
+            ref = self.session.reference
+            self.session.reference = Reference(ref.book, ref.chapter, self.verse_numbers[index])
+            self.refresh_reference_choices()
+            self.scroll_to_reference()
+            self.refresh_commentary()
+            self.refresh_note()
+            self.message(str(self.session.reference))
 
     def refresh_commentary(self) -> None:
         index = self.commentary_choice.GetSelection()
@@ -1071,12 +1155,22 @@ class WordStudyWxFrame(wx.Frame):
             else:
                 wx.MessageBox(plain_text(hit.raw), hit.title, wx.OK, self)
 
-    def module_online_allowed(self) -> bool:
+    def save_module_online_choice(self, allowed: bool) -> None:
+        self.session.preferences = replace(
+            self.session.preferences, online_module_downloads=allowed,
+            module_online_choice_made=True,
+        )
+        try:
+            self.session.preference_store.save(self.session.preferences)
+        except OSError as exc:
+            self.message(f"Could not save online preference: {exc}", error=True)
+
+    def module_online_allowed(self, parent=None) -> bool:
         """Ask once, before the manager is allowed to make any requests."""
         prefs = self.session.preferences
         if not prefs.module_online_choice_made:
             with wx.MessageDialog(
-                self,
+                parent if parent is not None else self,
                 "Go online to browse and download MyBible and MySword modules? "
                 "You can stay offline and still import or uninstall local modules. "
                 "Change this choice later in Preferences.",
@@ -1087,21 +1181,14 @@ class WordStudyWxFrame(wx.Frame):
                 answer = prompt.ShowModal()
             if answer not in (wx.ID_YES, wx.ID_NO):
                 return False
-            prefs = replace(
-                prefs, online_module_downloads=answer == wx.ID_YES,
-                module_online_choice_made=True,
-            )
-            self.session.preferences = prefs
-            try:
-                self.session.preference_store.save(prefs)
-            except OSError as exc:
-                self.message(f"Could not save online preference: {exc}", error=True)
-        return prefs.online_module_downloads
+            self.save_module_online_choice(answer == wx.ID_YES)
+        return self.session.preferences.online_module_downloads
 
-    def on_manage(self, event) -> None:
+    def on_manage(self, event, *, parent=None) -> None:
         self.save_note()
-        online = self.module_online_allowed()
-        with ModuleManagerDialog(self, self.session.library, online=online) as dialog:
+        owner = parent if parent is not None else self
+        online = self.module_online_allowed(owner)
+        with ModuleManagerDialog(owner, self.session.library, online=online) as dialog:
             dialog.start()
             dialog.ShowModal()
             changed = dialog.changed
@@ -1196,8 +1283,12 @@ def main() -> int:
         ]
         # The Genesis–Revelation navigation must be parented inside the
         # Bible page so it disappears entirely when viewing Books / Maps.
-        assert frame.bible_nav_split.GetParent() is frame.bible_page
-        assert frame.book_list.GetParent().GetParent() is frame.bible_nav_split
+        for choice in (frame.bible_book_choice, frame.chapter_choice, frame.verse_choice):
+            assert isinstance(choice, wx.Choice)
+            assert choice.GetParent() is frame.bible_page
+        assert frame.reader_split.GetParent().GetParent() is frame.bible_page
+        assert not wx.FindWindowByLabel("Manage", frame)
+        assert not wx.FindWindowByLabel("Add/Remove Modules", frame)
         assert frame.book_choice.GetParent() is frame.main_tabs.GetPage(1)
         # Dictionary selector occupies its own row above the search input.
         assert frame.dictionary_term.GetPosition().y > frame.dictionary_choice.GetPosition().y
@@ -1410,6 +1501,86 @@ def main() -> int:
                 assert manager.installed_view.GetItemCount() == 0
                 assert not library.installed
                 assert sample.exists()
+
+        # Test cascading navigation with a sparse real Bible module.
+        original_session = frame.session
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            library = Library(root / "library")
+            sample = root / "navigation.bbl.mybible"
+            with sqlite3.connect(sample) as conn:
+                conn.execute("CREATE TABLE Bible (Book INTEGER, Chapter INTEGER, Verse INTEGER, Scripture TEXT)")
+                conn.executemany("INSERT INTO Bible VALUES (?, ?, ?, ?)", [
+                    (1, 1, 1, "First"), (1, 1, 3, "Third"),
+                    (1, 4, 5, "Sparse chapter"), (43, 3, 16, "John"),
+                    (43, 3, 18, "Another verse"),
+                ])
+            library.import_file(sample)
+            frame.session = ReaderSession(library)
+            frame.refresh_modules()
+            assert frame.bible_book_choice.GetItems() == ["Genesis", "John"]
+            assert frame.bible_book_choice.GetStringSelection() == "John"
+            assert frame.chapter_choice.GetItems() == ["3"]
+            assert frame.verse_choice.GetItems() == ["16", "18"]
+            frame.verse_choice.SetSelection(1)
+            frame.on_verse_selected(None)
+            assert frame.session.reference == Reference(43, 3, 18)
+            assert frame.primary_view.GetCurrentLine() == 3
+            assert frame.ref_entry.GetValue() == str(Reference(43, 3, 18))
+            frame.bible_book_choice.SetSelection(0)
+            frame.on_book_selected(None)
+            assert frame.session.reference == Reference(1, 1, 1)
+            assert frame.chapter_choice.GetItems() == ["1", "4"]
+            assert frame.verse_choice.GetItems() == ["1", "3"]
+            frame.chapter_choice.SetSelection(1)
+            frame.on_chapter_selected(None)
+            assert frame.session.reference == Reference(1, 4, 5)
+            assert frame.verse_choice.GetStringSelection() == "5"
+            frame.navigate("John 3:16")
+            assert frame.bible_book_choice.GetStringSelection() == "John"
+            assert frame.verse_choice.GetStringSelection() == "16"
+            frame.primary_view.GotoLine(3)
+            frame.on_reader_click(SimpleNamespace(Skip=lambda: None), frame.primary_view)
+            assert frame.verse_choice.GetStringSelection() == "18"
+            assert frame.session.reference == Reference(43, 3, 18)
+            library.uninstall_module(library.installed[0])
+            frame.refresh_modules()
+            for choice in (frame.bible_book_choice, frame.chapter_choice, frame.verse_choice):
+                assert not choice.IsEnabled()
+                assert not choice.GetItems()
+            frame.session = original_session
+            frame.refresh_modules()
+
+        # Opening the module manager from Preferences must not overwrite the
+        # first-use choice with the checkbox's previous value on OK.
+        original_preferences = frame.session.preferences
+        frame.session.preferences = replace(
+            original_preferences, online_module_downloads=False,
+            module_online_choice_made=False,
+        )
+
+        def fake_manage(_event, *, parent):
+            assert isinstance(parent, wx.Dialog)
+            frame.save_module_online_choice(True)
+
+        def fake_preferences_modal(dialog):
+            button = wx.FindWindowByLabel("Add/Remove Modules", dialog)
+            assert isinstance(button, wx.Button)
+            event = wx.CommandEvent(wx.EVT_BUTTON.typeId, button.GetId())
+            event.SetEventObject(button)
+            button.GetEventHandler().ProcessEvent(event)
+            checkbox = wx.FindWindowByLabel("Enable online module downloads", dialog)
+            assert checkbox.GetValue()
+            return wx.ID_OK
+
+        with patch.object(frame, "on_manage", side_effect=fake_manage) as opened, \
+                patch.object(wx.Dialog, "ShowModal", fake_preferences_modal):
+            frame.on_preferences(None)
+            opened.assert_called_once()
+        assert frame.session.preferences.online_module_downloads
+        assert frame.session.preferences.module_online_choice_made
+        frame.session.preferences = original_preferences
+        frame.session.preference_store.save(original_preferences)
 
         # Exercise actual inline-image decoding and memory-backed wxHTML.
         from base64 import b64decode
