@@ -172,6 +172,7 @@ class WordStudyWxFrame(wx.Frame):
         self.session = ReaderSession()
         self._updating = False
         self._sync_guard = False
+        self._text_zoom = 0
         self._note_ref: Reference | None = None
         self._verse_lines: dict[stc.StyledTextCtrl, list[tuple[int, int]]] = {}
         self._link_ranges: dict[stc.StyledTextCtrl, list[tuple[int, int, str]]] = {}
@@ -207,19 +208,19 @@ class WordStudyWxFrame(wx.Frame):
         self.sync_check = wx.CheckBox(panel, label="Sync scroll by verse")
         self.sync_check.SetValue(True)
         controls.Add(self.sync_check, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
-        self.ref_entry = wx.TextCtrl(panel, value="John 3:16", size=(130, -1),
-                                     style=wx.TE_PROCESS_ENTER)
-        controls.Add(self.ref_entry, 0, wx.RIGHT, 4)
-        go = wx.Button(panel, label="Go")
-        controls.Add(go, 0, wx.RIGHT, 4)
-        prev = wx.Button(panel, label="◀")
-        controls.Add(prev, 0, wx.RIGHT, 2)
-        nxt = wx.Button(panel, label="▶")
-        controls.Add(nxt, 0, wx.RIGHT, 6)
-        preferences = wx.Button(panel, label="Preferences")
-        preferences.SetToolTip("Display options and Add/Remove Modules")
-        controls.Add(preferences, 0)
-        preferences.Bind(wx.EVT_BUTTON, self.on_preferences)
+        self.zoom_out_button = wx.Button(panel, label="Zoom −")
+        self.zoom_in_button = wx.Button(panel, label="Zoom +")
+        self.zoom_out_button.SetToolTip("Decrease reading text size")
+        self.zoom_in_button.SetToolTip("Increase reading text size")
+        controls.Add(self.zoom_out_button, 0, wx.RIGHT, 4)
+        controls.Add(self.zoom_in_button, 0, wx.RIGHT, 6)
+        self.zoom_out_button.Bind(wx.EVT_BUTTON, lambda _event: self.zoom_text(-1))
+        self.zoom_in_button.Bind(wx.EVT_BUTTON, lambda _event: self.zoom_text(1))
+        controls.AddStretchSpacer(1)
+        self.preferences_button = wx.Button(panel, label="Preferences")
+        self.preferences_button.SetToolTip("Display options and Add/Remove Modules")
+        controls.Add(self.preferences_button, 0)
+        self.preferences_button.Bind(wx.EVT_BUTTON, self.on_preferences)
 
         # The study notebook stays at the right of BOTH main tabs.
         # Bible book/chapter navigation belongs only to the Bible tab, not
@@ -276,7 +277,7 @@ class WordStudyWxFrame(wx.Frame):
         self.study = wx.Notebook(right)
         right.SplitVertically(self.main_tabs, self.study, 790)
         self._build_study()
-        self._bind_events(go, prev, nxt)
+        self._bind_events()
 
     def _build_books_tab(self) -> None:
         """Give books and map collections the full central reader width."""
@@ -395,9 +396,9 @@ class WordStudyWxFrame(wx.Frame):
     def apply_display_preferences(self) -> None:
         """Apply saved fonts, point sizes, wrapping, and reader colors."""
         prefs = self.session.preferences
-        bible_font = font_from_description(prefs.bible_font)
-        study_font = font_from_description(prefs.study_font)
-        notes_font = font_from_description(prefs.notes_font)
+        bible_font = self.zoomed_font(prefs.bible_font)
+        study_font = self.zoomed_font(prefs.study_font)
+        notes_font = self.zoomed_font(prefs.notes_font)
         title_font = font_from_description(prefs.title_font)
         palette = reader_color_values(prefs)
         background = wx.Colour(palette["background"])
@@ -412,6 +413,7 @@ class WordStudyWxFrame(wx.Frame):
                 view.SetForegroundColour(foreground)
                 view.StyleSetBackground(stc.STC_STYLE_DEFAULT, background)
                 view.StyleSetForeground(stc.STC_STYLE_DEFAULT, foreground)
+                view.StyleSetFont(stc.STC_STYLE_DEFAULT, font)
                 view.StyleClearAll()
                 for style in range(STYLE_LINK + 1):
                     view.StyleSetFont(style, font)
@@ -443,7 +445,66 @@ class WordStudyWxFrame(wx.Frame):
             palette["background"], palette["text"],
             palette["link"], palette["red"],
         )
+        self.update_zoom_buttons()
         self.Layout()
+
+    def zoomed_font(self, description: str) -> wx.Font:
+        font = font_from_description(description)
+        font.SetPointSize(max(6, min(72, font.GetPointSize() + self._text_zoom)))
+        return font
+
+    def zoom_limits(self) -> tuple[int, int]:
+        prefs = self.session.preferences
+        sizes = [
+            font_from_description(description).GetPointSize()
+            for description in (prefs.bible_font, prefs.study_font, prefs.notes_font)
+        ]
+        return 6 - max(sizes), 72 - min(sizes)
+
+    def update_zoom_buttons(self) -> None:
+        lower, upper = self.zoom_limits()
+        self.zoom_out_button.Enable(self._text_zoom > lower)
+        self.zoom_in_button.Enable(self._text_zoom < upper)
+
+    def zoom_text(self, delta: int) -> None:
+        """Temporarily resize reading text without changing saved font choices."""
+        lower, upper = self.zoom_limits()
+        offset = max(lower, min(upper, self._text_zoom + delta))
+        if offset == self._text_zoom:
+            return
+        self._text_zoom = offset
+        prefs = self.session.preferences
+        previous = self._sync_guard
+        self._sync_guard = True
+        try:
+            for views, description in (
+                ((self.primary_view, self.parallel_view), prefs.bible_font),
+                ((self.commentary_view, self.dictionary_view), prefs.study_font),
+            ):
+                size = self.zoomed_font(description).GetPointSize()
+                for view in views:
+                    # Keep the current document line in view when text rewraps.
+                    line = view.DocLineFromVisible(view.GetFirstVisibleLine())
+                    view.SetZoom(0)
+                    view.StyleSetSize(stc.STC_STYLE_DEFAULT, size)
+                    for style in range(STYLE_LINK + 1):
+                        view.StyleSetSize(style, size)
+                    view.SetFirstVisibleLine(view.VisibleFromDocLine(max(0, line)))
+                    view.Refresh()
+            self.notes_edit.SetFont(self.zoomed_font(prefs.notes_font))
+            article = self.article_view
+            position = article.GetViewStart()
+            article.set_display_font(self.zoomed_font(prefs.study_font))
+            # Reparse the existing HTML with its existing memory-backed images;
+            # do not reload the module, discard the topic, or resize maps.
+            if article._article_html:
+                article.SetPage(article._article_html)
+                article.Scroll(*position)
+        finally:
+            self._sync_guard = previous
+        self.update_zoom_buttons()
+        self.Layout()
+        self.message(f"Text zoom: {self._text_zoom:+d} pt from Preferences")
 
     def on_preferences(self, event) -> None:
         """Choose reader fonts, point sizes, and a coordinated color palette."""
@@ -672,15 +733,11 @@ class WordStudyWxFrame(wx.Frame):
         finally:
             picker.Destroy()
 
-    def _bind_events(self, go, prev, nxt):
+    def _bind_events(self):
         self.bible_choice.Bind(wx.EVT_CHOICE, self.on_bible_change)
         self.parallel_choice.Bind(wx.EVT_CHOICE, self.on_parallel_choice)
         self.parallel_toggle.Bind(wx.EVT_CHECKBOX, self.on_parallel_toggle)
         self.sync_check.Bind(wx.EVT_CHECKBOX, self.on_sync_toggle)
-        self.ref_entry.Bind(wx.EVT_TEXT_ENTER, self.on_go)
-        go.Bind(wx.EVT_BUTTON, self.on_go)
-        prev.Bind(wx.EVT_BUTTON, lambda evt: self.move_chapter(-1))
-        nxt.Bind(wx.EVT_BUTTON, lambda evt: self.move_chapter(1))
         self.bible_book_choice.Bind(wx.EVT_CHOICE, self.on_book_selected)
         self.chapter_choice.Bind(wx.EVT_CHOICE, self.on_chapter_selected)
         self.verse_choice.Bind(wx.EVT_CHOICE, self.on_verse_selected)
@@ -766,7 +823,6 @@ class WordStudyWxFrame(wx.Frame):
                 self.verse_choice, self.verse_numbers,
                 [str(number) for number in self.verse_numbers], ref.verse,
             )
-            self.ref_entry.ChangeValue(str(ref))
             self.chapter_title.SetLabel(
                 f"{ref}  ·  {bible.label}" if bible else
                 "Add a Bible module in Preferences to start"
@@ -959,18 +1015,6 @@ class WordStudyWxFrame(wx.Frame):
         self.study.SetSelection(1)  # Dictionary
         self.dictionary_term.SetFocus()
         self.lookup_dictionary()
-
-    def on_go(self, event) -> None:
-        self.navigate(self.ref_entry.GetValue())
-
-    def move_chapter(self, delta: int) -> None:
-        try:
-            self.save_note()
-            self.session.move_chapter(delta)
-            self.main_tabs.SetSelection(0)
-            self.render_chapter()
-        except (ValueError, ModuleError, sqlite3.DatabaseError) as exc:
-            self.message(str(exc), error=True)
 
     def _navigate_chapter_start(self, book: int, chapter: int) -> None:
         # Some modules contain only a subset of verses, not necessarily verse 1.
@@ -1289,6 +1333,16 @@ def main() -> int:
         assert frame.reader_split.GetParent().GetParent() is frame.bible_page
         assert not wx.FindWindowByLabel("Manage", frame)
         assert not wx.FindWindowByLabel("Add/Remove Modules", frame)
+        assert not wx.FindWindowByLabel("Go", frame)
+        assert not wx.FindWindowByLabel("◀", frame)
+        assert not wx.FindWindowByLabel("▶", frame)
+        toolbar = frame.preferences_button.GetContainingSizer()
+        assert toolbar.GetItem(frame.preferences_button).GetWindow() is frame.preferences_button
+        assert toolbar.GetItem(len(toolbar.GetChildren()) - 2).IsSpacer()
+        assert toolbar.GetItem(len(toolbar.GetChildren()) - 2).GetProportion() == 1
+        assert frame.preferences_button.GetRect().GetRight() >= (
+            frame.preferences_button.GetParent().GetClientSize().width - 12
+        )
         assert frame.book_choice.GetParent() is frame.main_tabs.GetPage(1)
         # Dictionary selector occupies its own row above the search input.
         assert frame.dictionary_term.GetPosition().y > frame.dictionary_choice.GetPosition().y
@@ -1303,6 +1357,36 @@ def main() -> int:
         assert font_from_description("DejaVu Sans Bold 19").GetPointSize() == 19
         assert font_from_description("DejaVu Sans Bold 19").GetWeight() >= wx.FONTWEIGHT_BOLD
         original_fonts = replace(frame.session.preferences)
+
+        # Exercise the toolbar buttons, including the hidden parallel reader.
+        from unittest.mock import patch
+        def click_zoom(button):
+            event = wx.CommandEvent(wx.EVT_BUTTON.typeId, button.GetId())
+            event.SetEventObject(button)
+            button.GetEventHandler().ProcessEvent(event)
+
+        frame.notes_edit.ChangeValue("Unsaved note")
+        original_html = frame.article_view._article_html
+        with patch.object(frame.article_view, "set_display_font",
+                          wraps=frame.article_view.set_display_font) as set_font:
+            click_zoom(frame.zoom_in_button)
+            assert frame._text_zoom == 1
+            for view in (frame.primary_view, frame.parallel_view,
+                         frame.commentary_view, frame.dictionary_view):
+                assert view.StyleGetSize(STYLE_TEXT) == 16
+                assert view.StyleGetSize(STYLE_LINK) == 16
+            assert frame.notes_edit.GetFont().GetPointSize() == 14
+            assert frame.notes_edit.GetValue() == "Unsaved note"
+            assert frame.chapter_title.GetFont().GetPointSize() == 17
+            assert set_font.call_args.args[0].GetPointSize() == 16
+            assert frame.article_view._article_html == original_html
+            assert frame.session.preferences == original_fonts
+            click_zoom(frame.zoom_out_button)
+            assert frame._text_zoom == 0
+            assert frame.primary_view.StyleGetSize(STYLE_TEXT) == 15
+            assert frame.notes_edit.GetFont().GetPointSize() == 13
+        frame.refresh_note()
+
         frame.session.preferences = replace(
             original_fonts,
             bible_font="DejaVu Sans 19",
@@ -1526,7 +1610,7 @@ def main() -> int:
             frame.on_verse_selected(None)
             assert frame.session.reference == Reference(43, 3, 18)
             assert frame.primary_view.GetCurrentLine() == 3
-            assert frame.ref_entry.GetValue() == str(Reference(43, 3, 18))
+            assert frame.chapter_title.GetLabel().startswith(str(Reference(43, 3, 18)))
             frame.bible_book_choice.SetSelection(0)
             frame.on_book_selected(None)
             assert frame.session.reference == Reference(1, 1, 1)

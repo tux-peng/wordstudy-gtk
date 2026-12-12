@@ -46,7 +46,11 @@ library search, and shared notes/bookmarks. The main center pane has separate
 **Bible** and **Books / Maps** tabs. Cascading Book, Chapter and Verse dropdowns
 sit above the full-width Bible reader and list only references present in the
 selected translation. Selecting a verse jumps to it and updates notes and
-commentary. The reference entry and previous/next chapter buttons remain.
+commentary. The toolbar's Zoom − / Zoom + buttons adjust Bible (including
+parallel), commentary, dictionary, book and note text in one-point steps for
+the current session, without modifying saved font preferences. Preferences
+is aligned to the right. The book/chapter/verse dropdowns replace the former
+reference entry and previous/next chapter buttons.
 **Books / Maps** uses the full
 central pane for its own table of contents and wide article reader with **inline, module-local map images** (and an optional full-size image viewer). Commentary,
 Dictionary, Notes and Search remain in the right-hand study notebook, with the
