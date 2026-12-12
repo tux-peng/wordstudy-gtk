@@ -1225,7 +1225,7 @@ def main() -> int:
             custom_background="#123456", custom_text="#abcdef",
         )
         frame.apply_display_preferences()
-        assert frame.primary_view.StyleGetBack(STYLE_TEXT).GetAsString(
+        assert frame.primary_view.GetBackgroundColour().GetAsString(
             wx.C2S_HTML_SYNTAX
         ).lower() == "#123456"
         assert frame.notes_edit.GetBackgroundColour().GetAsString(
