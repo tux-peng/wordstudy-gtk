@@ -10,7 +10,7 @@ from pathlib import Path
 from wordstudy.markup import plain_text, styled_spans
 from wordstudy.modules import Library, ModuleError, inspect_module
 from wordstudy.references import MYBIBLE_BOOK_IDS, MYBIBLE_TO_BOOK, Reference, parse_reference
-from wordstudy.preferences import DisplayPreferences, PreferencesStore, compact_module_name
+from wordstudy.preferences import (DisplayPreferences, PreferencesStore, compact_module_name, reader_color_values)
 from fixtures import create_samples
 from wordstudy.storage import UserData
 
@@ -326,9 +326,19 @@ class PreferencesTests(unittest.TestCase):
             wrap_bible=False, wrap_study=True, wrap_notes=False,
             wrap_titles=False, show_strongs=False,
             show_morphology=False, words_of_christ_red=False,
+            color_scheme="solarized-dark",
+            custom_background="#123456", custom_text="#abcdef",
         )
         self.store.save(custom)
         self.assertEqual(self.store.load(), custom)
+        self.assertEqual(reader_color_values(custom)["background"], "#002b36")
+        self.assertEqual(reader_color_values(custom)["text"], "#839496")
+        custom_scheme = DisplayPreferences(
+            color_scheme="custom", custom_background="#123456",
+            custom_text="#abcdef",
+        )
+        self.assertEqual(reader_color_values(custom_scheme)["background"], "#123456")
+        self.assertEqual(reader_color_values(custom_scheme)["text"], "#abcdef")
         self.assertTrue(self.store.path.is_file())
 
     def test_invalid_or_extra_prefs_keep_safe_defaults(self):
@@ -337,7 +347,9 @@ class PreferencesTests(unittest.TestCase):
         self.store.path.write_text(json.dumps({
             "bible_font": "", "study_font": "Unreasonably " * 50,
             "notes_font": "Liberation Mono 12", "wrap_bible": "no",
-            "wrap_titles": False, "irrelevant": "ignored",
+            "wrap_titles": False, "color_scheme": "ultraviolet",
+            "custom_background": "not-a-color", "custom_text": "#123",
+            "irrelevant": "ignored",
         }), encoding="utf-8")
         prefs = self.store.load()
         self.assertEqual(prefs.bible_font, "Noto Serif 15")
@@ -345,6 +357,9 @@ class PreferencesTests(unittest.TestCase):
         self.assertEqual(prefs.notes_font, "Liberation Mono 12")
         self.assertTrue(prefs.wrap_bible)
         self.assertFalse(prefs.wrap_titles)
+        self.assertEqual(prefs.color_scheme, "default")
+        self.assertEqual(prefs.custom_background, "#ffffff")
+        self.assertEqual(prefs.custom_text, "#181818")
 
     def test_long_module_title_does_not_escape_selector_limit(self):
         long = "Very Detailed Exposition of the Epistle " * 300

@@ -26,6 +26,48 @@ Launch using `wordstudy-gtk`. For development from the checkout, run `./run.sh`.
 
 Other distributions: install Python 3, GTK 3, GObject introspection, and Python GObject bindings using your package manager before running `install.sh`.
 
+## Experimental wxPython frontend
+
+Development branch: `feature/wxpython-migration`. The existing GTK application
+remains the default and is **not** removed. Both interfaces share the same
+SQLite modules, Bible/markup parsers, saved notes, bookmarks, and preferences.
+
+wxPython uses the [wxWindows Library Licence](https://www.wxpython.org/pages/license/)
+(LGPL-style with a linking exception). That does **not** require changing the
+WordStudy application code's Blue Oak Model License; wxPython/wxWidgets and
+other bundled dependencies retain their own licences and notices. On Linux,
+wxPython normally uses wxGTK (GTK under wxWidgets, **not PyGObject**).
+
+The preview currently offers: book/chapter/reference navigation, Bible and
+parallel translation selection, optional **verse-aligned** scrolling, formatted
+red-letter and Strong's text, commentary and dictionary lookups, study books,
+image/map previews with fit/100%/zoom, local module import/uninstall, Bible or
+library search, and shared notes/bookmarks. The main center pane has separate
+**Bible** and **Books / Maps** tabs. The Genesis–Revelation book/chapter
+navigator lives inside the **Bible** tab only; **Books / Maps** uses the full
+central pane for its own table of contents and wide article reader with **inline, module-local map images** (and an optional full-size image viewer). Commentary,
+Dictionary, Notes and Search remain in the right-hand study notebook, with the
+dictionary lookup field below its module selector.\nThe preview's unused second Bible reader stays hidden until parallel mode is enabled. Strong's numbers and morphology codes in the Bible reader are clickable and open the Dictionary tab with the code ready for lookup; either kind of tag can be hidden independently in Display Preferences. Display Preferences supports separate reader fonts and sizes, Default/Solarized Light/Solarized Dark palettes, and custom background/text colours (currently applied by the wxPython frontend).
+
+**Not yet migrated:** online MyBible/MySword download dialogs, full rich-text
+hyperlink activation, and a wx-native Windows PyInstaller build. The existing
+Windows workflow still builds the GTK version. The wxPython preview includes a
+Preferences dialog for separate Bible, study, notes, and title fonts/sizes; these
+settings share `preferences.json` with the GTK frontend.
+
+On Artix/Arch (using the distro's Python and wxPython):
+
+```sh
+sudo pacman -S python-wxpython wxwidgets-gtk3
+python -m wordstudy.wx_main
+```
+
+After installing the project using `bash install.sh pipx`, the preview command
+is `wordstudy-wx`; the pipx environment uses `--system-site-packages` to see
+the distro-provided wxPython. For Windows/macOS development with available
+wxPython wheels, use `python -m pip install '.[wx]'`, then
+`python -m wordstudy.wx_main`.
+
 ## Windows portable build (PyInstaller)
 
 The Windows ZIP is built **natively on Windows** using MSYS2 UCRT64, GTK 3,

@@ -1,0 +1,28 @@
+name: wxPython preview smoke test
+
+on:
+  push:
+    branches: [feature/wxpython-migration]
+    paths:
+      - 'wordstudy/**'
+      - '.github/workflows/wxpython-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-wx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system wxPython and virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-wxgtk4.0 xvfb
+      - name: Confirm wx and Scintilla imports
+        run: /usr/bin/python3 -c 'import wx, wx.stc; print(wx.version())'
+      - name: Launch wx frame in Xvfb
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/wordstudy-wx-test
+        run: xvfb-run -a /usr/bin/python3 -m wordstudy.wx_main --check-runtime
