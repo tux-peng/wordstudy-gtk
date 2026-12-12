@@ -6,6 +6,7 @@ depends only on wxPython and WordStudy's toolkit-neutral core.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 
 import wx
 import wx.stc as stc
@@ -13,6 +14,7 @@ import wx.stc as stc
 from .markup import plain_text, styled_spans
 from .wx_book_view import BookArticleView
 from .modules import Module, ModuleError
+from .preferences import DisplayPreferences
 from .reader_service import ReaderSession
 from .references import BOOKS, Reference
 
@@ -22,6 +24,49 @@ STYLE_RED = 2
 STYLE_BOLD = 3
 STYLE_ITALIC = 4
 STYLE_LINK = 5
+
+
+def font_from_description(description: str) -> wx.Font:
+    """Convert the shared Pango-style font description to a native wx font."""
+    parts = description.strip().split()
+    size = 13
+    if parts and parts[-1].replace(".", "", 1).isdigit():
+        try:
+            size = round(float(parts.pop()))
+        except ValueError:
+            pass
+    style_tokens = {"bold", "italic", "oblique", "light", "thin", "medium",
+                    "semibold", "demibold", "heavy", "black"}
+    face_parts = [part for part in parts if part.casefold() not in style_tokens]
+    styles = {part.casefold() for part in parts if part.casefold() in style_tokens}
+    face = " ".join(face_parts) or "Sans"
+    info = wx.FontInfo(max(6, min(72, size))).FaceName(face)
+    info.Bold("bold" in styles or "semibold" in styles or "demibold" in styles
+              or "heavy" in styles or "black" in styles)
+    info.Italic("italic" in styles or "oblique" in styles)
+    font = wx.Font(info)
+    if font.IsOk():
+        return font
+    fallback = wx.SystemSettings.GetFont(wx.SYS_DEFAULT_GUI_FONT)
+    fallback.SetPointSize(max(6, min(72, size)))
+    return fallback
+
+
+def font_description_from_wx(font: wx.Font) -> str:
+    """Store selected wx fonts in a format also understood by Pango/GTK."""
+    face = font.GetFaceName() or "Sans"
+    parts = [face]
+    if font.GetWeight() >= wx.FONTWEIGHT_BOLD:
+        parts.append("Bold")
+    if font.GetStyle() != wx.FONTSTYLE_NORMAL:
+        parts.append("Italic")
+    parts.append(str(max(6, font.GetPointSize())))
+    return " ".join(parts)
+
+
+def font_button_label(description: str) -> str:
+    font = font_from_description(description)
+    return f"{font.GetFaceName() or 'System'} — {font.GetPointSize()} pt"
 
 
 def make_reader(parent: wx.Window) -> stc.StyledTextCtrl:
@@ -117,6 +162,7 @@ class WordStudyWxFrame(wx.Frame):
         self.commentary_modules: list[Module] = []
         self.current_article: tuple[Module, str] | None = None
         self._build_ui()
+        self.apply_display_preferences()
         self.CreateStatusBar()
         self.refresh_modules()
         self.Bind(wx.EVT_CLOSE, self.on_close)
@@ -154,7 +200,11 @@ class WordStudyWxFrame(wx.Frame):
         imported = wx.Button(panel, label="Import")
         controls.Add(imported, 0, wx.RIGHT, 4)
         manage = wx.Button(panel, label="Manage")
-        controls.Add(manage, 0)
+        controls.Add(manage, 0, wx.RIGHT, 4)
+        preferences = wx.Button(panel, label="Preferences")
+        preferences.SetToolTip("Choose fonts and point sizes for reader panes")
+        controls.Add(preferences, 0)
+        preferences.Bind(wx.EVT_BUTTON, self.on_preferences)
 
         # The study notebook stays at the right of BOTH main tabs.
         # Bible book/chapter navigation belongs only to the Bible tab, not
@@ -331,6 +381,123 @@ class WordStudyWxFrame(wx.Frame):
         self.search_entry.Bind(wx.EVT_TEXT_ENTER, self.on_search)
         search_btn.Bind(wx.EVT_BUTTON, self.on_search)
         self.search_list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_search_open)
+
+    def apply_display_preferences(self) -> None:
+        """Apply saved fonts, point sizes, and reader wrapping to all panes."""
+        prefs = self.session.preferences
+        bible_font = font_from_description(prefs.bible_font)
+        study_font = font_from_description(prefs.study_font)
+        notes_font = font_from_description(prefs.notes_font)
+        title_font = font_from_description(prefs.title_font)
+
+        for view in (self.primary_view, self.parallel_view):
+            for style in range(STYLE_LINK + 1):
+                view.StyleSetFont(style, bible_font)
+            view.StyleSetBold(STYLE_NUMBER, True)
+            view.StyleSetBold(STYLE_BOLD, True)
+            view.StyleSetItalic(STYLE_ITALIC, True)
+            view.SetWrapMode(
+                stc.STC_WRAP_WORD if prefs.wrap_bible else stc.STC_WRAP_NONE
+            )
+
+        for view in (self.commentary_view, self.dictionary_view):
+            for style in range(STYLE_LINK + 1):
+                view.StyleSetFont(style, study_font)
+            view.StyleSetBold(STYLE_NUMBER, True)
+            view.StyleSetBold(STYLE_BOLD, True)
+            view.StyleSetItalic(STYLE_ITALIC, True)
+            view.SetWrapMode(
+                stc.STC_WRAP_WORD if prefs.wrap_study else stc.STC_WRAP_NONE
+            )
+
+        self.notes_edit.SetFont(notes_font)
+        self.chapter_title.SetFont(title_font)
+        self.article_view.set_display_font(study_font)
+        self.Layout()
+
+    def on_preferences(self, event) -> None:
+        """Choose typefaces and point sizes for each reader area."""
+        prefs = self.session.preferences
+        selected = {
+            key: getattr(prefs, key)
+            for key in ("bible_font", "study_font", "notes_font", "title_font")
+        }
+        dialog = wx.Dialog(
+            self, title="Display Preferences", size=(590, 330),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        layout = wx.BoxSizer(wx.VERTICAL)
+        dialog.SetSizer(layout)
+        heading = wx.StaticText(
+            dialog,
+            label="Choose a typeface, style, and point size for each reading area.",
+        )
+        layout.Add(heading, 0, wx.EXPAND | wx.ALL, 12)
+        grid = wx.FlexGridSizer(0, 2, 9, 12)
+        grid.AddGrowableCol(1, 1)
+        font_rows = (
+            ("bible_font", "Bible text"),
+            ("study_font", "Commentary, dictionary and books"),
+            ("notes_font", "Personal notes"),
+            ("title_font", "Module / chapter title"),
+        )
+        for key, label in font_rows:
+            grid.Add(
+                wx.StaticText(dialog, label=label),
+                0, wx.ALIGN_CENTER_VERTICAL,
+            )
+            button = wx.Button(
+                dialog, label=font_button_label(selected[key]), size=(300, -1)
+            )
+            button.SetToolTip("Choose font family, style, and point size")
+            button.Bind(
+                wx.EVT_BUTTON,
+                lambda _evt, field=key, control=button:
+                    self._choose_preference_font(dialog, field, control, selected),
+            )
+            grid.Add(button, 1, wx.EXPAND)
+        layout.Add(grid, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
+        layout.Add(
+            wx.StaticText(
+                dialog,
+                label="Changes are saved to preferences.json and shared with the GTK frontend.",
+            ),
+            0, wx.EXPAND | wx.ALL, 12,
+        )
+        layout.Add(dialog.CreateButtonSizer(wx.OK | wx.CANCEL),
+                   0, wx.EXPAND | wx.ALL, 12)
+        dialog.SetMinSize((540, 300))
+        dialog.Layout()
+        if dialog.ShowModal() == wx.ID_OK:
+            updated = replace(prefs, **selected)
+            self.session.preferences = updated
+            self.apply_display_preferences()
+            try:
+                self.session.preference_store.save(updated)
+                self.message("Display preferences saved")
+            except OSError as exc:
+                self.message(f"Preferences applied but could not be saved: {exc}", error=True)
+            self.render_chapter()
+            self.refresh_commentary()
+            self.lookup_dictionary()
+            if self.current_article:
+                self.on_topic_selected(None)
+        dialog.Destroy()
+
+    @staticmethod
+    def _choose_preference_font(parent, key, button, selected) -> None:
+        data = wx.FontData()
+        data.EnableEffects(False)
+        data.SetInitialFont(font_from_description(selected[key]))
+        picker = wx.FontDialog(parent, data)
+        try:
+            if picker.ShowModal() == wx.ID_OK:
+                font = picker.GetFontData().GetChosenFont()
+                if font.IsOk():
+                    selected[key] = font_description_from_wx(font)
+                    button.SetLabel(font_button_label(selected[key]))
+        finally:
+            picker.Destroy()
 
     def _bind_events(self, go, prev, nxt, imported, manage):
         self.bible_choice.Bind(wx.EVT_CHOICE, self.on_bible_change)
@@ -891,6 +1058,12 @@ def main() -> int:
         assert not frame.reader_split.IsSplit()
         assert not frame.parallel_view.IsShown()
         assert isinstance(frame.article_view, BookArticleView)
+        assert frame.primary_view.StyleGetSize(STYLE_TEXT) == 15
+        assert frame.commentary_view.StyleGetSize(STYLE_TEXT) == 15
+        assert frame.notes_edit.GetFont().GetPointSize() == 13
+        assert frame.chapter_title.GetFont().GetPointSize() == 17
+        assert font_from_description("DejaVu Sans Bold 19").GetPointSize() == 19
+        assert font_from_description("DejaVu Sans Bold 19").GetWeight() >= wx.FONTWEIGHT_BOLD
 
         # Strong's and morphology tags must remain real Scintilla hotspots
         # with UTF-8 byte ranges and open the matching dictionary term.
