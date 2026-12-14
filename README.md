@@ -66,6 +66,36 @@ bash packaging/build-windows.sh
 
 The output is dist/WordStudy/. The Windows workflow checks the frozen executable's imports; the display-backed GUI smoke test runs on Linux.
 
+## macOS app bundle (PyInstaller)
+
+Build on a Mac using Python 3.12 (recommended), with a wxPython wheel available
+for your Python version and architecture. From the checkout:
+
+```sh
+PYTHON=python3.12 bash packaging/build-macos.sh
+```
+
+The script creates a private build environment, installs wxPython and
+PyInstaller, runs the unit tests, builds a standalone Finder-launchable app,
+checks the frozen imports, and creates a ZIP:
+
+- dist/macos/WordStudy.app
+- dist/macos/WordStudy-macOS-arm64.zip (Apple Silicon) or
+  dist/macos/WordStudy-macOS-x86_64.zip (Intel)
+
+Open the app with open dist/macos/WordStudy.app, or copy it to Applications.
+The recipient does not need Python or wxPython installed. Build separately
+with the appropriate native Python for each architecture; this is not a
+universal binary or a cross-compiler.
+
+The app is ad-hoc signed, not Developer ID signed or notarized. Gatekeeper
+may block downloaded copies; public distribution requires separate signing
+and notarization. The existing macOS data path remains
+~/.local/share/wordstudy-gtk/ (or under XDG_DATA_HOME), outside the app bundle.
+
+The macOS app bundle workflow can also be run from GitHub Actions. It uploads
+the ZIP from the native macOS runner after checking the frozen executable.
+
 ## Tests
 
 ```sh

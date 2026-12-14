@@ -1,0 +1,31 @@
+name: macOS app bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/wxpython-migration, main]
+    paths:
+      - 'packaging/build-macos.sh'
+      - 'packaging/macos_entry.py'
+      - '.github/workflows/macos-pyinstaller.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  macos-bundle:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and verify app bundle
+        run: PYTHON=python bash packaging/build-macos.sh
+      - name: Upload app archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: WordStudy-macOS
+          path: dist/macos/WordStudy-macOS-*.zip
+          if-no-files-found: error
+          retention-days: 30
