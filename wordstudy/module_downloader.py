@@ -18,7 +18,7 @@ MAX_REGISTRY = 16 * 1024 * 1024
 MAX_DOWNLOAD = 350 * 1024 * 1024
 TYPE_MAP = {"": "Bible", "commentaries": "Commentary", "dictionary": "Dictionary"}
 
-# Internal testing override, deliberately not exposed in the GTK preferences.
+# Internal testing override, deliberately not exposed in Preferences.
 # The MyBible registry uses 'hid': true to mark entries to omit from public lists.
 SHOW_HIDDEN_ENV = "WORDSTUDY_SHOW_HIDDEN_MODULES"
 
@@ -46,7 +46,7 @@ def _read_url(url: str, limit: int) -> bytes:
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in ("https", "http") or not parsed.hostname:
         raise DownloadError("Only HTTP(S) URLs are supported")
-    request = urllib.request.Request(url, headers={"User-Agent": "WordStudy-GTK/1.0"})
+    request = urllib.request.Request(url, headers={"User-Agent": "WordStudy/1.0"})
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             final = urllib.parse.urlsplit(response.geturl())

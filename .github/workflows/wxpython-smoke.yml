@@ -1,11 +1,17 @@
-name: wxPython preview smoke test
+name: wxPython smoke test
 
 on:
   push:
-    branches: [feature/wxpython-migration]
+    branches: [main, feature/wxpython-migration]
     paths:
       - 'wordstudy/**'
       - '.github/workflows/wxpython-smoke.yml'
+      - 'pyproject.toml'
+      - 'install.sh'
+      - 'run.sh'
+      - 'packaging/build-deb.sh'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -19,10 +25,22 @@ jobs:
       - name: Install system wxPython and virtual display
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y python3-wxgtk4.0 xvfb
+          sudo apt-get install -y python3-wxgtk4.0 python3-venv xvfb
       - name: Confirm wx and Scintilla imports
         run: /usr/bin/python3 -c 'import wx, wx.stc; print(wx.version())'
+      - name: Verify installed entry points
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/wordstudy-venv"
+          "$RUNNER_TEMP/wordstudy-venv/bin/python" -m pip install .
+          for command in wordstudy wordstudy-wx wordstudy-gtk; do
+            "$RUNNER_TEMP/wordstudy-venv/bin/$command" --check-imports
+          done
+      - name: Check Debian package
+        run: |
+          sh packaging/build-deb.sh
+          dpkg-deb --info ../wordstudy-gtk_0.3.0-1_all.deb
+          dpkg-deb --contents ../wordstudy-gtk_0.3.0-1_all.deb
       - name: Launch wx frame in Xvfb
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/wordstudy-wx-test
-        run: xvfb-run -a /usr/bin/python3 -m wordstudy.wx_main --check-runtime
+        run: xvfb-run -a /usr/bin/python3 -m wordstudy --check-runtime

@@ -1,4 +1,4 @@
-"""Persistent, validated presentation preferences (independent of GTK)."""
+"""Persistent, toolkit-independent presentation preferences."""
 from __future__ import annotations
 
 import json
@@ -85,9 +85,8 @@ class DisplayPreferences:
 def compact_module_name(abbreviation: str, title: str, limit: int = 38) -> str:
     """Bound combo-box labels even when a module supplies a huge title/abbr.
 
-    The full name is kept in a tooltip and the article/reader pane. GTK combo
-    boxes measure their entries, so clipping *only* the renderer is not enough
-    to prevent imported text from setting the window's minimum width.
+    Limit the label itself so long imported module names do not force
+    excessively wide selectors.
     """
     name = abbreviation.strip() if abbreviation and abbreviation.strip() else title.strip()
     if title and title.strip() and title.strip() != name:

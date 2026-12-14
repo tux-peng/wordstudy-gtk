@@ -1,4 +1,4 @@
-"""Toolkit-independent reading session shared by GTK and wxPython frontends.
+"""Toolkit-independent reading session for WordStudy.
 
 No wx, gi, or platform UI imports are allowed in this module.
 """

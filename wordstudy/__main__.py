@@ -1,37 +1,28 @@
-"""App entry point. `python3 -m wordstudy`"""
+"""Default WordStudy entry point: python -m wordstudy."""
+from __future__ import annotations
+
 import sys
 
 
-def main():
-    if "--check-runtime" in sys.argv:
-        # Lightweight frozen-build smoke test; does not require a display.
-        try:
-            import gi
-            gi.require_version("Gtk", "3.0")
-            gi.require_version("GdkPixbuf", "2.0")
-            from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Pango  # noqa: F401
-            from .modules import Library
-            import tempfile
-            from pathlib import Path
-            with tempfile.TemporaryDirectory(prefix="wordstudy-smoke-") as directory:
-                library = Library(Path(directory))
-                assert library is not None
-            return 0
-        except Exception as error:
-            # GUI mode has no console; stderr is useful for Python/manual runs.
-            print(f"Runtime check failed: {error}", file=sys.stderr)
-            return 1
+def main() -> int:
     try:
-        import gi
-        gi.require_version("Gtk", "3.0")
-        gi.require_version("GdkPixbuf", "2.0")
-        from gi.repository import Gtk  # noqa: F401
-    except (ImportError, ValueError) as error:
-        print("GTK 3/PyGObject is required. See README.md for installation:\n" + str(error), file=sys.stderr)
-        return 2
-    from .app import WordStudyApp
-    return WordStudyApp().run(sys.argv)
+        from .wx_app import main as start
+    except ImportError as exc:
+        if exc.name == "wx" or (exc.name or "").startswith("wx."):
+            if sys.stderr is not None:
+                print(
+                    "wxPython is required. On Artix/Arch install python-wxpython "
+                    "and wxwidgets-gtk3. On Debian/Ubuntu install python3-wxgtk4.0. "
+                    "On Windows/macOS use: python -m pip install .",
+                    file=sys.stderr,
+                )
+            return 2
+        raise
+    if "--check-imports" in sys.argv:
+        # For frozen/installed package checks without a display or user data.
+        return 0
+    return start()
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

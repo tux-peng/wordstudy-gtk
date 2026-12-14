@@ -1,8 +1,4 @@
-"""Experimental cross-platform wxPython frontend.
-
-The existing GTK frontend remains the default during migration.  This module
-depends only on wxPython and WordStudy's toolkit-neutral core.
-"""
+"""Cross-platform wxPython frontend for WordStudy."""
 from __future__ import annotations
 
 import sqlite3
@@ -54,7 +50,7 @@ def font_from_description(description: str) -> wx.Font:
 
 
 def font_description_from_wx(font: wx.Font) -> str:
-    """Store selected wx fonts in a format also understood by Pango/GTK."""
+    """Store selected wx fonts in the existing Pango-style preference format."""
     face = font.GetFaceName() or "Sans"
     parts = [face]
     if font.GetWeight() >= wx.FONTWEIGHT_BOLD:
@@ -168,7 +164,7 @@ def segments_from_markup(raw: str, module: Module | None = None, *,
 
 class WordStudyWxFrame(wx.Frame):
     def __init__(self) -> None:
-        super().__init__(None, title="WordStudy — wxPython preview", size=(1310, 850))
+        super().__init__(None, title="WordStudy", size=(1310, 850))
         self.session = ReaderSession()
         self._updating = False
         self._sync_guard = False

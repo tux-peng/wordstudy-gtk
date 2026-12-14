@@ -6,6 +6,7 @@ on:
     paths:
       - 'wordstudy/**'
       - 'tests/**'
+      - 'pyproject.toml'
       - '.github/workflows/unit-tests.yml'
   pull_request:
     branches: [main]

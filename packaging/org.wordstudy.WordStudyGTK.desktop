@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=WordStudy GTK
-Comment=Linux Bible study application with MySword module support
-Exec=/opt/wordstudy-gtk/run.sh
+Name=WordStudy
+Comment=Bible study application with MySword and MyBible module support
+Exec=wordstudy
 Icon=org.wordstudy.WordStudyGTK
 Terminal=false
 Categories=Education;Reference;
