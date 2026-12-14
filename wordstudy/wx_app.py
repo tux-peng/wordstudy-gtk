@@ -1409,10 +1409,24 @@ def main() -> int:
         ).lower() == "#002b36"
         assert frame.primary_view.GetForegroundColour().GetAsString(
             wx.C2S_HTML_SYNTAX
-        ).lower() == "#839496"
+        ).lower() == "#eee8d5"
         frame.article_view.show_message("Solarized dark preview")
         assert 'bgcolor="#002b36"' in frame.article_view._article_html
-        assert 'text="#839496"' in frame.article_view._article_html
+        assert 'text="#eee8d5"' in frame.article_view._article_html
+
+        frame.session.preferences = replace(
+            original_fonts, color_scheme="solarized-light"
+        )
+        frame.apply_display_preferences()
+        assert frame.primary_view.GetBackgroundColour().GetAsString(
+            wx.C2S_HTML_SYNTAX
+        ).lower() == "#fdf6e3"
+        assert frame.primary_view.GetForegroundColour().GetAsString(
+            wx.C2S_HTML_SYNTAX
+        ).lower() == "#333333"
+        frame.article_view.show_message("Solarized light preview")
+        assert 'bgcolor="#fdf6e3"' in frame.article_view._article_html
+        assert 'text="#333333"' in frame.article_view._article_html
 
         frame.session.preferences = replace(
             original_fonts, color_scheme="custom",

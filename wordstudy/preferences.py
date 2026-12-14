@@ -19,14 +19,14 @@ READER_COLOR_SCHEMES = {
     },
     "solarized-light": {
         "background": "#fdf6e3",
-        "text": "#657b83",
+        "text": "#333333",
         "link": "#268bd2",
         "number": "#b58900",
         "red": "#dc322f",
     },
     "solarized-dark": {
         "background": "#002b36",
-        "text": "#839496",
+        "text": "#eee8d5",
         "link": "#268bd2",
         "number": "#b58900",
         "red": "#dc322f",

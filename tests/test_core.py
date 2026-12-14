@@ -335,7 +335,10 @@ class PreferencesTests(unittest.TestCase):
         self.store.save(custom)
         self.assertEqual(self.store.load(), custom)
         self.assertEqual(reader_color_values(custom)["background"], "#002b36")
-        self.assertEqual(reader_color_values(custom)["text"], "#839496")
+        self.assertEqual(reader_color_values(custom)["text"], "#eee8d5")
+        light = reader_color_values(DisplayPreferences(color_scheme="solarized-light"))
+        self.assertEqual(light["background"], "#fdf6e3")
+        self.assertEqual(light["text"], "#333333")
         custom_scheme = DisplayPreferences(
             color_scheme="custom", custom_background="#123456",
             custom_text="#abcdef",
