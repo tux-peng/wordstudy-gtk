@@ -13,7 +13,7 @@ function Invoke-Checked {
 $Root = Split-Path -Parent $PSScriptRoot
 Push-Location $Root
 try {
-    Invoke-Checked $Python @("-c", 'import sys, struct; assert sys.platform == "win32" and sys.version_info >= (3, 10) and struct.calcsize("P") == 8, "Use native 64-bit Windows Python 3.10+"')
+    Invoke-Checked $Python @("-c", "import sys, struct; assert sys.platform == 'win32' and sys.version_info >= (3, 10) and struct.calcsize('P') == 8, 'Use native 64-bit Windows Python 3.10+'")
     $Build = Join-Path $Root "build\windows"
     $Venv = Join-Path $Build "venv"
     $Dist = Join-Path $Root "dist"
@@ -25,7 +25,7 @@ try {
     $Py = Join-Path $Venv "Scripts\python.exe"
     Invoke-Checked $Py @("-m", "pip", "install", "--upgrade", "pip")
     Invoke-Checked $Py @("-m", "pip", "install", "--only-binary=wxPython", ".", "pyinstaller>=6,<7", "Pillow>=10")
-    Invoke-Checked $Py @("-c", 'import wx, wx.stc, wx.html; print("wxPython", wx.version())')
+    Invoke-Checked $Py @("-c", "import wx, wx.stc, wx.html; print('wxPython', wx.version())")
     Invoke-Checked $Py @("packaging/build-icons.py", $Icons)
     Invoke-Checked $Py @("-m", "unittest", "discover", "-s", "tests", "-v")
 
