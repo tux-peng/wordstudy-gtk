@@ -57,14 +57,13 @@ The Windows bundle uses native Windows Python, wxPython and PyInstaller, without
 
 Extract the entire ZIP and launch WordStudy.exe. Keep the _internal folder beside the executable. The portable build is unsigned.
 
-For a local build on Windows, install Python 3.12 and Git Bash. From the checkout, run:
+For a local build on Windows, install native 64-bit Python 3.12. From PowerShell in the checkout, run:
 
-```sh
-python -m pip install . pyinstaller
-bash packaging/build-windows.sh
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/build-windows.ps1
 ```
 
-The output is dist/WordStudy/. The Windows workflow checks the frozen executable's imports; the display-backed GUI smoke test runs on Linux.
+The script creates a private build environment, installs the dependencies, generates the executable's icon from the existing SVG, runs the tests, builds and checks the frozen executable, and creates dist/WordStudy-Windows-x64.zip. The unpacked bundle is in dist/WordStudy/. The old bash packaging/build-windows.sh command remains a wrapper for Git Bash. The Windows workflow uses the same PowerShell script; the display-backed GUI smoke test runs on Linux.
 
 ## macOS app bundle (PyInstaller)
 
@@ -76,7 +75,7 @@ PYTHON=python3.12 bash packaging/build-macos.sh
 ```
 
 The script creates a private build environment, installs wxPython and
-PyInstaller, runs the unit tests, builds a standalone Finder-launchable app,
+PyInstaller, generates a Retina ICNS icon from packaging/org.wordstudy.WordStudyGTK.svg, runs the unit tests, builds a standalone Finder-launchable app,
 checks the frozen imports, and creates a ZIP:
 
 - dist/macos/WordStudy.app
@@ -93,8 +92,10 @@ may block downloaded copies; public distribution requires separate signing
 and notarization. The existing macOS data path remains
 ~/.local/share/wordstudy-gtk/ (or under XDG_DATA_HOME), outside the app bundle.
 
-The macOS app bundle workflow can also be run from GitHub Actions. It uploads
-the ZIP from the native macOS runner after checking the frozen executable.
+The macOS app bundle workflow can also be run from GitHub Actions. It builds
+separate Intel and Apple Silicon archives on native runners and uploads them
+after checking the frozen executable. Both macOS and Windows use the same SVG
+artwork, converted at build time; Pillow is only a build dependency.
 
 ## Tests
 

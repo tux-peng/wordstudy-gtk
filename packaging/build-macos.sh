@@ -25,7 +25,8 @@ mkdir -p "$BUILD" "$DIST"
 PY="$VENV/bin/python"
 "$PY" -m pip install --upgrade pip
 # Require a wxPython wheel rather than attempting a lengthy source build.
-"$PY" -m pip install --only-binary=wxPython . 'pyinstaller>=6,<7'
+"$PY" -m pip install --only-binary=wxPython . 'pyinstaller>=6,<7' 'Pillow>=10'
+"$PY" "$ROOT/packaging/build-icons.py" "$BUILD/icons"
 "$PY" -c 'import wx, wx.stc, wx.html; print("wxPython", wx.version())'
 "$PY" -m unittest discover -s tests -v
 
@@ -38,6 +39,7 @@ ZIP="$DIST/WordStudy-macOS-$ARCH.zip"
 "$PY" -m PyInstaller \
     --noconfirm --clean --onedir --windowed \
     --name WordStudy \
+    --icon "$BUILD/icons/WordStudy.icns" \
     --osx-bundle-identifier org.wordstudy.WordStudy \
     --target-architecture "$ARCH" \
     --paths "$ROOT" \
@@ -65,6 +67,12 @@ from pathlib import Path
 path = Path(sys.argv[1])
 with path.open("rb") as stream:
     info = plistlib.load(stream)
+icon_name = info.get("CFBundleIconFile", "")
+if not icon_name:
+    raise SystemExit("Missing CFBundleIconFile")
+icon_path = path.parent / "Resources" / icon_name
+if not icon_path.is_file() and not icon_path.with_suffix(".icns").is_file():
+    raise SystemExit(f"Missing bundled icon: {icon_path}")
 info["CFBundleShortVersionString"] = sys.argv[2]
 info["CFBundleVersion"] = sys.argv[2]
 with path.open("wb") as stream:

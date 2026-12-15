@@ -8,6 +8,7 @@ on:
       - 'wordstudy/**'
       - 'packaging/**'
       - 'pyproject.toml'
+      - 'LICENSE'
       - 'tests/**'
       - '.github/workflows/windows-pyinstaller.yml'
 
@@ -22,16 +23,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install native Windows wxPython and PyInstaller
-        run: python -m pip install . pyinstaller
-      - name: Build portable application and run unit tests
-        shell: bash
-        run: bash packaging/build-windows.sh
-      - name: Check bundled imports
+      - name: Build and verify portable application
         shell: pwsh
-        run: |
-          $process = Start-Process -FilePath "./dist/WordStudy/WordStudy.exe" -ArgumentList "--check-imports" -Wait -PassThru
-          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
+        run: ./packaging/build-windows.ps1
       - name: Upload Windows ZIP contents
         uses: actions/upload-artifact@v4
         with:

@@ -11,6 +11,8 @@ on:
       - 'LICENSE'
       - 'packaging/build-macos.sh'
       - 'packaging/macos_entry.py'
+      - 'packaging/build-icons.py'
+      - 'packaging/org.wordstudy.WordStudyGTK.svg'
       - '.github/workflows/macos-pyinstaller.yml'
 
 permissions:
@@ -18,7 +20,15 @@ permissions:
 
 jobs:
   macos-bundle:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x86_64
+          - runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,7 +39,7 @@ jobs:
       - name: Upload app archive
         uses: actions/upload-artifact@v4
         with:
-          name: WordStudy-macOS
-          path: dist/macos/WordStudy-macOS-*.zip
+          name: WordStudy-macOS-${{ matrix.arch }}
+          path: dist/macos/WordStudy-macOS-${{ matrix.arch }}.zip
           if-no-files-found: error
           retention-days: 30
