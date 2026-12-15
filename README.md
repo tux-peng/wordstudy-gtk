@@ -16,7 +16,7 @@ On Artix/Arch:
 
 ```sh
 sudo pacman -S python python-wxpython wxwidgets-gtk3 python-pipx
-git clone -b feature/wxpython-migration https://github.com/tux-peng/wordstudy-wx.git
+git clone https://github.com/tux-peng/wordstudy-wx.git
 cd wordstudy-wx
 bash install.sh pipx
 ```
@@ -31,7 +31,7 @@ Launch with **wordstudy**, or from the checkout:
 python -m wordstudy
 ```
 
-On Linux, ./run.sh uses /usr/bin/python3. wxPython is now the sole frontend and a required dependency. The wordstudy-wx command and python -m wordstudy.wx_main also launch the application. No PyGObject bindings are required; Linux wxPython may use wxGTK internally.
+On Linux, ./run.sh uses /usr/bin/python3. wxPython is the required GUI toolkit. The wordstudy-wx command and python -m wordstudy.wx_main also launch the application. No PyGObject bindings are required; Linux wxPython may use wxGTK internally.
 
 The Debian package can be built with sh packaging/build-deb.sh. The Python distribution and Debian package are named wordstudy-wx, and the desktop icon identifier is org.wordstudy.WordStudyWX. If upgrading from the old pipx package, close WordStudy and run pipx uninstall wordstudy-gtk before installing the renamed package. For an old pip installation, uninstall the old package using its original Python environment. Remove any obsolete desktop launcher or manually created wrapper from the old installation if necessary.
 
@@ -53,7 +53,7 @@ User data is stored in ~/.local/share/wordstudy-wx/ on Linux and macOS (or under
 
 ## Windows portable build (PyInstaller)
 
-The Windows bundle uses native Windows Python, wxPython and PyInstaller, without MSYS2 or GObject introspection. In GitHub Actions, run Windows PyInstaller bundle on feature/wxpython-migration and download WordStudy-Windows-x64 after a successful build.
+The Windows bundle uses native Windows Python, wxPython and PyInstaller, without MSYS2 or GObject introspection. In [GitHub Actions](https://github.com/tux-peng/wordstudy-wx/actions), run Windows PyInstaller bundle and download WordStudy-Windows-x64 after a successful build.
 
 Extract the entire ZIP and launch WordStudy.exe. Keep the _internal folder beside the executable. The portable build is unsigned.
 
