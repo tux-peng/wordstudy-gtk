@@ -216,7 +216,8 @@ class Library:
                 root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "wordstudy-gtk"
         else:
             root = Path(data_dir)
-        self.data_dir = Path(root)
+        # Match inspect_module's canonical paths, including macOS /var aliases.
+        self.data_dir = Path(root).resolve()
         self.module_dir = self.data_dir / "modules"
         self.module_dir.mkdir(parents=True, exist_ok=True)
         self.errors: list[str] = []

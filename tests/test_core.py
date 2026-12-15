@@ -167,11 +167,34 @@ class ModuleTests(unittest.TestCase):
             archive.writestr("../../test.dct.mybible", self.samples[2].read_bytes())
         imported = self.library.import_file(zip_path)
         self.assertEqual(imported[0].kind, "dct")
-        self.assertTrue(str(imported[0].path).startswith(str(self.library.module_dir)))
+        self.assertTrue(imported[0].path.resolve().is_relative_to(self.library.module_dir.resolve()))
+        self.assertEqual(imported[0].path.parent, self.library.module_dir / "dct")
+        self.assertEqual(imported[0].path.name, "test.dct.mybible")
         invalid = self.root / "bad.bbl.mybible"
         invalid.write_bytes(b"not a database")
         with self.assertRaises(ModuleError):
             self.library.import_file(invalid)
+
+    def test_library_path_alias_import_and_uninstall(self):
+        # Reproduce macOS /var -> /private/var even on other platforms.
+        alias = self.root / "alias"
+        try:
+            alias.symlink_to(self.library.data_dir, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"Directory symlinks unavailable: {exc}")
+        library = Library(alias)
+        self.assertEqual(library.data_dir, self.library.data_dir.resolve())
+        self.assertEqual(library.module_dir, self.library.module_dir.resolve())
+
+        archive_path = self.root / "aliased.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("../../aliased.dct.mybible", self.samples[2].read_bytes())
+        module = library.import_file(archive_path)[0]
+        self.assertEqual(module.path, library.module_dir / "dct" / "aliased.dct.mybible")
+        self.assertIn(module, library.installed)
+        library.uninstall_module(module)
+        self.assertFalse(module.path.exists())
+        self.assertTrue(self.samples[2].exists())
 
     def test_storage(self):
         data = UserData(self.root / "user")

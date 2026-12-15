@@ -5,6 +5,10 @@ on:
   push:
     branches: [feature/wxpython-migration, main]
     paths:
+      - 'wordstudy/**'
+      - 'tests/**'
+      - 'pyproject.toml'
+      - 'LICENSE'
       - 'packaging/build-macos.sh'
       - 'packaging/macos_entry.py'
       - '.github/workflows/macos-pyinstaller.yml'
