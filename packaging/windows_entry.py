@@ -1,4 +1,4 @@
-"""PyInstaller Windows entry point. Run from MSYS2 UCRT64 Python."""
+"""PyInstaller Windows entry point using the default wxPython application."""
 from wordstudy.__main__ import main
 
 if __name__ == "__main__":

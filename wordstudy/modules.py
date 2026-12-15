@@ -205,18 +205,31 @@ def inspect_module(path: str | Path) -> Module:
         raise ModuleError(f"Unreadable SQLite module: {error}") from error
 
 
+def default_data_dir() -> Path:
+    """Use the wx data directory, migrating an existing legacy library once."""
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        root, legacy = base / "WordStudyWX", base / "WordStudyGTK"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+        root, legacy = base / "wordstudy-wx", base / "wordstudy-gtk"
+
+    # Move the whole library together, including notes, preferences and modules.
+    # Never merge or replace an existing destination; keep both if both exist.
+    if legacy.is_dir() and not root.exists() and not root.is_symlink():
+        try:
+            legacy.rename(root)
+        except OSError as exc:
+            raise OSError(f"Could not migrate WordStudy data from {legacy} to {root}: {exc}") from exc
+    return root
+
+
 class Library:
     def __init__(self, data_dir: str | Path | None = None):
         # Keep per-user libraries writable outside a frozen application bundle.
-        if data_dir is None:
-            if os.name == "nt":
-                base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-                root = base / "WordStudyGTK"
-            else:
-                root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "wordstudy-gtk"
-        else:
-            root = Path(data_dir)
-        self.data_dir = Path(root)
+        root = default_data_dir() if data_dir is None else Path(data_dir)
+        # Match inspect_module's canonical paths, including macOS /var aliases.
+        self.data_dir = Path(root).resolve()
         self.module_dir = self.data_dir / "modules"
         self.module_dir.mkdir(parents=True, exist_ok=True)
         self.errors: list[str] = []

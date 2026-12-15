@@ -1,16 +1,18 @@
 """Run with python3 -m unittest discover -s tests -v; needs no GTK/display."""
 import gzip
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from wordstudy.markup import plain_text, styled_spans
 from wordstudy.modules import Library, ModuleError, inspect_module
 from wordstudy.references import MYBIBLE_BOOK_IDS, MYBIBLE_TO_BOOK, Reference, parse_reference
-from wordstudy.preferences import DisplayPreferences, PreferencesStore, compact_module_name
+from wordstudy.preferences import (DisplayPreferences, PreferencesStore, compact_module_name, reader_color_values)
 from fixtures import create_samples
 from wordstudy.storage import UserData
 
@@ -79,6 +81,53 @@ class ReferenceTests(unittest.TestCase):
         self.assertIn('red', lower[0].styles)
         # KJ3-style tags must still paint red if format is left at the default.
         self.assertIn('red', styled_spans('<J>For God so loved</J>', bible=True)[0].styles)
+
+
+class DataDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        if os.name == "nt":
+            key, old, new = "LOCALAPPDATA", "WordStudyGTK", "WordStudyWX"
+        else:
+            key, old, new = "XDG_DATA_HOME", "wordstudy-gtk", "wordstudy-wx"
+        env = patch.dict(os.environ, {key: str(self.root)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.old = self.root / old
+        self.new = self.root / new
+
+    def test_new_default_directory(self):
+        library = Library()
+        self.assertEqual(library.data_dir, self.new)
+        self.assertTrue(library.module_dir.is_dir())
+        self.assertFalse(self.old.exists())
+
+    def test_migrate_legacy_modules_notes_and_preferences(self):
+        legacy = Library(self.old)
+        samples = create_samples(self.root / "samples")
+        module = legacy.import_file(samples[0])[0]
+        ref = Reference(43, 3, 16)
+        UserData(self.old).save_note(ref, "Keep this note")
+        prefs = DisplayPreferences(color_scheme="solarized-dark")
+        PreferencesStore(self.old).save(prefs)
+        library = Library()
+        self.assertEqual(library.data_dir, self.new)
+        self.assertFalse(self.old.exists())
+        self.assertEqual(library.installed[0].path, self.new / "modules" / "bbl" / module.path.name)
+        self.assertEqual(UserData(self.new).get_note(ref), "Keep this note")
+        self.assertEqual(PreferencesStore(self.new).load(), prefs)
+        self.assertEqual(Library().data_dir, self.new)
+
+    def test_existing_destination_is_not_merged_or_replaced(self):
+        Library(self.old)
+        Library(self.new)
+        (self.old / "keep.txt").write_text("old", encoding="utf-8")
+        (self.new / "keep.txt").write_text("new", encoding="utf-8")
+        self.assertEqual(Library().data_dir, self.new)
+        self.assertEqual((self.old / "keep.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual((self.new / "keep.txt").read_text(encoding="utf-8"), "new")
 
 
 class ModuleTests(unittest.TestCase):
@@ -167,11 +216,34 @@ class ModuleTests(unittest.TestCase):
             archive.writestr("../../test.dct.mybible", self.samples[2].read_bytes())
         imported = self.library.import_file(zip_path)
         self.assertEqual(imported[0].kind, "dct")
-        self.assertTrue(str(imported[0].path).startswith(str(self.library.module_dir)))
+        self.assertTrue(imported[0].path.resolve().is_relative_to(self.library.module_dir.resolve()))
+        self.assertEqual(imported[0].path.parent, self.library.module_dir / "dct")
+        self.assertEqual(imported[0].path.name, "test.dct.mybible")
         invalid = self.root / "bad.bbl.mybible"
         invalid.write_bytes(b"not a database")
         with self.assertRaises(ModuleError):
             self.library.import_file(invalid)
+
+    def test_library_path_alias_import_and_uninstall(self):
+        # Reproduce macOS /var -> /private/var even on other platforms.
+        alias = self.root / "alias"
+        try:
+            alias.symlink_to(self.library.data_dir, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"Directory symlinks unavailable: {exc}")
+        library = Library(alias)
+        self.assertEqual(library.data_dir, self.library.data_dir.resolve())
+        self.assertEqual(library.module_dir, self.library.module_dir.resolve())
+
+        archive_path = self.root / "aliased.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("../../aliased.dct.mybible", self.samples[2].read_bytes())
+        module = library.import_file(archive_path)[0]
+        self.assertEqual(module.path, library.module_dir / "dct" / "aliased.dct.mybible")
+        self.assertIn(module, library.installed)
+        library.uninstall_module(module)
+        self.assertFalse(module.path.exists())
+        self.assertTrue(self.samples[2].exists())
 
     def test_storage(self):
         data = UserData(self.root / "user")
@@ -320,16 +392,45 @@ class PreferencesTests(unittest.TestCase):
         self.assertTrue(defaults.show_strongs)
         self.assertTrue(defaults.show_morphology)
         self.assertTrue(defaults.words_of_christ_red)
+        self.assertFalse(defaults.online_module_downloads)
+        self.assertFalse(defaults.module_online_choice_made)
         custom = DisplayPreferences(
             bible_font="Liberation Serif 18", study_font="DejaVu Sans 12",
             notes_font="Monospace 11", title_font="Sans Bold 20",
             wrap_bible=False, wrap_study=True, wrap_notes=False,
             wrap_titles=False, show_strongs=False,
             show_morphology=False, words_of_christ_red=False,
+            online_module_downloads=True, module_online_choice_made=True,
+            color_scheme="solarized-dark",
+            custom_background="#123456", custom_text="#abcdef",
         )
         self.store.save(custom)
         self.assertEqual(self.store.load(), custom)
+        self.assertEqual(reader_color_values(custom)["background"], "#002b36")
+        self.assertEqual(reader_color_values(custom)["text"], "#eee8d5")
+        light = reader_color_values(DisplayPreferences(color_scheme="solarized-light"))
+        self.assertEqual(light["background"], "#fdf6e3")
+        self.assertEqual(light["text"], "#333333")
+        custom_scheme = DisplayPreferences(
+            color_scheme="custom", custom_background="#123456",
+            custom_text="#abcdef",
+        )
+        self.assertEqual(reader_color_values(custom_scheme)["background"], "#123456")
+        self.assertEqual(reader_color_values(custom_scheme)["text"], "#abcdef")
         self.assertTrue(self.store.path.is_file())
+
+    def test_module_online_choice_roundtrip_and_legacy_defaults(self):
+        self.store.path.write_text('{"show_strongs": false}', encoding="utf-8")
+        prefs = self.store.load()
+        self.assertFalse(prefs.online_module_downloads)
+        self.assertFalse(prefs.module_online_choice_made)
+        prefs.module_online_choice_made = True
+        self.store.save(prefs)
+        self.assertTrue(self.store.load().module_online_choice_made)
+        self.assertFalse(self.store.load().online_module_downloads)
+        self.store.path.write_text('{"online_module_downloads": "yes", "module_online_choice_made": 1}', encoding="utf-8")
+        self.assertFalse(self.store.load().online_module_downloads)
+        self.assertFalse(self.store.load().module_online_choice_made)
 
     def test_invalid_or_extra_prefs_keep_safe_defaults(self):
         self.store.path.write_text("not json", encoding="utf-8")
@@ -337,7 +438,9 @@ class PreferencesTests(unittest.TestCase):
         self.store.path.write_text(json.dumps({
             "bible_font": "", "study_font": "Unreasonably " * 50,
             "notes_font": "Liberation Mono 12", "wrap_bible": "no",
-            "wrap_titles": False, "irrelevant": "ignored",
+            "wrap_titles": False, "color_scheme": "ultraviolet",
+            "custom_background": "not-a-color", "custom_text": "#123",
+            "irrelevant": "ignored",
         }), encoding="utf-8")
         prefs = self.store.load()
         self.assertEqual(prefs.bible_font, "Noto Serif 15")
@@ -345,6 +448,9 @@ class PreferencesTests(unittest.TestCase):
         self.assertEqual(prefs.notes_font, "Liberation Mono 12")
         self.assertTrue(prefs.wrap_bible)
         self.assertFalse(prefs.wrap_titles)
+        self.assertEqual(prefs.color_scheme, "default")
+        self.assertEqual(prefs.custom_background, "#ffffff")
+        self.assertEqual(prefs.custom_text, "#181818")
 
     def test_long_module_title_does_not_escape_selector_limit(self):
         long = "Very Detailed Exposition of the Epistle " * 300

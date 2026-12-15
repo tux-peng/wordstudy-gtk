@@ -1,0 +1,5 @@
+"""PyInstaller macOS entry point using the default wxPython application."""
+from wordstudy.__main__ import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

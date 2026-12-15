@@ -2,10 +2,11 @@ name: Python unit tests
 
 on:
   push:
-    branches: [main, feature/module-uninstaller]
+    branches: [main, feature/module-uninstaller, feature/wxpython-migration]
     paths:
       - 'wordstudy/**'
       - 'tests/**'
+      - 'pyproject.toml'
       - '.github/workflows/unit-tests.yml'
   pull_request:
     branches: [main]

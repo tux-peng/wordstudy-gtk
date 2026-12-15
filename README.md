@@ -1,73 +1,114 @@
-# WordStudy GTK
+# WordStudy
 
-Native GTK 3 Bible study application for Linux. Reads unencrypted MySword (`.mybible`) and MyBible (`.SQLite3`) modules.
+Cross-platform Bible study application using wxPython. Reads unencrypted MySword (.mybible) and MyBible (.SQLite3) modules.
 
 ## Features
 
-- Bible reading, book/chapter navigation, parallel translations with optional verse-by-verse synchronized scrolling, and search
-- Commentaries, dictionaries, Strong's references, study books, maps, notes, and bookmarks
-- Resizable reading panes, map zoom, and configurable fonts, Strong's, and morphology
-- Local module import (`.mybible`, `.SQLite3`, `.zip`, `.gz`) and online module downloaders
+- Bible reading with cascading book, chapter and verse selectors, parallel translations, and optional verse-aligned scrolling
+- Commentary, dictionaries, clickable Strong's numbers and morphology tags, study books, maps, search, notes and bookmarks
+- Inline module-local images, map viewer with fit/100%/zoom, and resizable reading panes
+- Text zoom, separate Bible/study/notes/title fonts, Default/Solarized Light/Solarized Dark palettes and custom reader colours
+- Local module import (.mybible, .SQLite3, .zip, .gz), uninstallation and optional online downloads
 
 ## Install
 
-GTK 3 and PyGObject must be provided by your Linux distribution. On Artix/Arch:
+On Artix/Arch:
 
 ```sh
-sudo pacman -S python python-gobject gtk3 python-pipx
-git clone https://github.com/tux-peng/wordstudy-gtk.git
-cd wordstudy-gtk
+sudo pacman -S python python-wxpython wxwidgets-gtk3 python-pipx
+git clone -b feature/wxpython-migration https://github.com/tux-peng/wordstudy-wx.git
+cd wordstudy-wx
 bash install.sh pipx
 ```
 
-Use `bash install.sh pip` instead for a private pip virtual environment. The installer checks GTK dependencies, installs the application, and adds a desktop launcher with the SVG icon. It also accepts `--no-desktop` as the second argument.
+Use bash install.sh pip for a private pip virtual environment. Both methods use system site packages to access the distribution's wxPython. The installer adds a desktop launcher unless --no-desktop is supplied as the second argument.
 
-Launch using `wordstudy-gtk`. For development from the checkout, run `./run.sh`.
+On Debian/Ubuntu, install python3-wxgtk4.0 (4.2 or newer), python3-venv and pipx. On Fedora, install python3-wxpython4 and pipx. On Windows/macOS, use a supported Python with available wxPython wheels and run python -m pip install . from the checkout.
 
-Other distributions: install Python 3, GTK 3, GObject introspection, and Python GObject bindings using your package manager before running `install.sh`.
-
-## Windows portable build (PyInstaller)
-
-The Windows ZIP is built **natively on Windows** using MSYS2 UCRT64, GTK 3,
-PyGObject and PyInstaller. The Linux `install.sh` does not create Windows
-executables.
-
-For automated builds, open **Actions → Windows PyInstaller bundle → Run
-workflow**, select `feature/windows-pyinstaller`, and download the
-`WordStudyGTK-Windows-x64` artifact when the workflow succeeds.
-Extract the complete ZIP and run `WordStudyGTK.exe`; keep its `_internal`
-folder next to the executable. This is a portable, unsigned build, not an
-MSI or Microsoft Store installer.
-
-To build locally, open the **MSYS2 UCRT64** shell on Windows, then:
+Launch with **wordstudy**, or from the checkout:
 
 ```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-python \
-  mingw-w64-ucrt-x86_64-python-gobject \
-  mingw-w64-ucrt-x86_64-gtk3 \
-  mingw-w64-ucrt-x86_64-gdk-pixbuf2 \
-  mingw-w64-ucrt-x86_64-pyinstaller
-bash packaging/build-windows.sh
+python -m wordstudy
 ```
 
-The output is `dist/WordStudyGTK/`. Windows Bible modules and notes are
-stored under `%LOCALAPPDATA%\\WordStudyGTK` and are not written into the
-frozen application directory.
+On Linux, ./run.sh uses /usr/bin/python3. wxPython is now the sole frontend and a required dependency. The wordstudy-wx command and python -m wordstudy.wx_main also launch the application. No PyGObject bindings are required; Linux wxPython may use wxGTK internally.
+
+The Debian package can be built with sh packaging/build-deb.sh. The Python distribution and Debian package are named wordstudy-wx, and the desktop icon identifier is org.wordstudy.WordStudyWX. If upgrading from the old pipx package, close WordStudy and run pipx uninstall wordstudy-gtk before installing the renamed package. For an old pip installation, uninstall the old package using its original Python environment. Remove any obsolete desktop launcher or manually created wrapper from the old installation if necessary.
+
+## Reading and preferences
+
+The central pane has Bible and Books / Maps tabs. The Bible dropdowns list only references present in the selected translation. Selecting a verse jumps to it and updates notes and commentary. The parallel reader stays hidden until enabled. Zoom − / Zoom + adjust Bible, parallel, commentary, dictionary, book and note text by one point for the current session without changing saved font sizes.
+
+Books / Maps uses its own table of contents and article reader with inline images. Commentary, Dictionary, Notes and Search are in the right-hand study notebook. Click a Strong's number or morphology tag in the Bible reader to look it up in the selected dictionary. Either tag type can be hidden independently in Preferences. Full rich-text hyperlink activation beyond these Bible tags is not yet implemented.
 
 ## Modules
 
-Use **Download Modules** to browse MyBible (**Recommended**) or MySword. The **Installed / Uninstall** tab lists locally installed modules from either source; select one or more modules and confirm **Uninstall** to delete their module files. Personal notes, bookmarks and preferences are not removed. MySword loads its website only after a language, module type, and **Browse selected** are chosen. The MyBible catalog excludes entries marked `"hid": true` by default. For developer testing only, launch with `WORDSTUDY_SHOW_HIDDEN_MODULES=1 wordstudy-gtk`; this setting is not exposed in the GUI.
+Open **Preferences → Add/Remove Modules**. The manager has Installed Modules (including local Import and Uninstall), MyBible (Recommended), and MySword tabs.
 
-You can also import compatible modules you already have. Download links may depend on third-party service availability; check each module's license before using it.
+On first opening the manager, choose Go online or Stay offline. The choice is remembered and can be changed with Enable online module downloads in Preferences. Offline mode makes no catalog or download requests. Online mode automatically loads the MyBible registry; MySword only browses after you select a language and type and press Browse selected. Opening the manager applies any pending online checkbox change immediately; cancelling Preferences does not undo module operations or the online choice.
 
-User modules and notes are stored under `~/.local/share/wordstudy-gtk/` by default.
+Check each third-party module's license before use. Uninstalling a module retains personal notes, bookmarks and preferences.
+
+User data is stored in ~/.local/share/wordstudy-wx/ on Linux and macOS (or under XDG_DATA_HOME), and %LOCALAPPDATA%\WordStudyWX on Windows. On first launch, if the new directory does not exist, WordStudy renames the old wordstudy-gtk or WordStudyGTK directory to the new name, preserving modules, notes, bookmarks and preferences. Close the old application before upgrading. If both directories already exist, the new directory is used and the old one is left untouched; no automatic merge is attempted.
+
+## Windows portable build (PyInstaller)
+
+The Windows bundle uses native Windows Python, wxPython and PyInstaller, without MSYS2 or GObject introspection. In GitHub Actions, run Windows PyInstaller bundle on feature/wxpython-migration and download WordStudy-Windows-x64 after a successful build.
+
+Extract the entire ZIP and launch WordStudy.exe. Keep the _internal folder beside the executable. The portable build is unsigned.
+
+For a local build on Windows, install native 64-bit Python 3.12. From PowerShell in the checkout, run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/build-windows.ps1
+```
+
+The script creates a private build environment, installs the dependencies, generates the executable's icon from the existing SVG, runs the tests, builds and checks the frozen executable, and creates dist/WordStudy-Windows-x64.zip. The unpacked bundle is in dist/WordStudy/. The old bash packaging/build-windows.sh command remains a wrapper for Git Bash. The Windows workflow uses the same PowerShell script; the display-backed GUI smoke test runs on Linux.
+
+## macOS app bundle (PyInstaller)
+
+Build on a Mac using Python 3.12 (recommended), with a wxPython wheel available
+for your Python version and architecture. From the checkout:
+
+```sh
+PYTHON=python3.12 bash packaging/build-macos.sh
+```
+
+The script creates a private build environment, installs wxPython and
+PyInstaller, generates a Retina ICNS icon from packaging/org.wordstudy.WordStudyWX.svg, runs the unit tests, builds a standalone Finder-launchable app,
+checks the frozen imports, and creates a ZIP:
+
+- dist/macos/WordStudy.app
+- dist/macos/WordStudy-macOS-arm64.zip (Apple Silicon) or
+  dist/macos/WordStudy-macOS-x86_64.zip (Intel)
+
+Open the app with open dist/macos/WordStudy.app, or copy it to Applications.
+The recipient does not need Python or wxPython installed. Build separately
+with the appropriate native Python for each architecture; this is not a
+universal binary or a cross-compiler.
+
+The app is ad-hoc signed, not Developer ID signed or notarized. Gatekeeper
+may block downloaded copies; public distribution requires separate signing
+and notarization. The macOS data path is
+~/.local/share/wordstudy-wx/ (or under XDG_DATA_HOME), outside the app bundle.
+
+The macOS app bundle workflow can also be run from GitHub Actions. It builds
+separate Intel and Apple Silicon archives on native runners and uploads them
+after checking the frozen executable. Both macOS and Windows use the same SVG
+artwork, converted at build time; Pillow is only a build dependency.
 
 ## Tests
 
 ```sh
-python3 -m unittest discover -s tests -v
+python -m unittest discover -s tests -v
+```
+
+With wxPython and a display (use an isolated data directory for the GUI test):
+
+```sh
+XDG_DATA_HOME="$(mktemp -d)" python -m wordstudy --check-runtime
 ```
 
 ## License
 
-[Blue Oak Model License 1.0.0](LICENSE). Third-party Bible and study modules have their own licenses.
+[Blue Oak Model License 1.0.0](LICENSE). wxPython/wxWidgets use the [wxWindows Library Licence](https://www.wxpython.org/pages/license/); they and other dependencies retain their own licenses and notices. Third-party Bible and study modules have their own licenses.
