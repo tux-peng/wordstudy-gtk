@@ -19,6 +19,10 @@ try {
     $Dist = Join-Path $Root "dist"
     $Bundle = Join-Path $Dist "WordStudy"
     $Icons = Join-Path $Build "icons"
+    $License = Join-Path $Root "LICENSE"
+    if (-not (Test-Path -LiteralPath $License -PathType Leaf)) {
+        throw "Missing source license: $License"
+    }
     New-Item -ItemType Directory -Force -Path $Build, $Dist | Out-Null
 
     Invoke-Checked $Python @("-m", "venv", $Venv)
@@ -34,15 +38,24 @@ try {
         "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
         "--name", "WordStudy", "--icon", (Join-Path $Icons "WordStudy.ico"),
         "--paths", $Root, "--hidden-import", "wx.stc", "--hidden-import", "wx.html",
-        "--exclude-module", "gi", "--add-data", "LICENSE:.",
+        "--exclude-module", "gi", "--add-data", "${License}:.",
         "--workpath", (Join-Path $Build "pyinstaller"),
         "--specpath", $Build, "--distpath", $Dist,
-        "packaging/windows_entry.py"
+        (Join-Path $Root "packaging/windows_entry.py")
     )
 
     $Exe = Join-Path $Bundle "WordStudy.exe"
     if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
         throw "Missing bundled executable: $Exe"
+    }
+    # PyInstaller resolves data sources relative to the generated spec file.
+    # Confirm the absolute source path resulted in the expected bundled license.
+    $BundledLicense = Join-Path $Bundle "_internal\LICENSE"
+    if (-not (Test-Path -LiteralPath $BundledLicense -PathType Leaf)) {
+        throw "Missing bundled license: $BundledLicense"
+    }
+    if ((Get-FileHash -LiteralPath $BundledLicense).Hash -ne (Get-FileHash -LiteralPath $License).Hash) {
+        throw "Bundled license differs from the source license"
     }
     $Process = Start-Process -FilePath $Exe -ArgumentList "--check-imports" -Wait -PassThru
     if ($Process.ExitCode -ne 0) {
