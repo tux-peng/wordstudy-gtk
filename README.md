@@ -16,8 +16,8 @@ On Artix/Arch:
 
 ```sh
 sudo pacman -S python python-wxpython wxwidgets-gtk3 python-pipx
-git clone -b feature/wxpython-migration https://github.com/tux-peng/wordstudy-gtk.git
-cd wordstudy-gtk
+git clone -b feature/wxpython-migration https://github.com/tux-peng/wordstudy-wx.git
+cd wordstudy-wx
 bash install.sh pipx
 ```
 
@@ -31,9 +31,9 @@ Launch with **wordstudy**, or from the checkout:
 python -m wordstudy
 ```
 
-On Linux, ./run.sh uses /usr/bin/python3. wxPython is now the sole frontend and a required dependency. The former wordstudy-gtk and wordstudy-wx commands and python -m wordstudy.wx_main still launch the same wxPython application for compatibility. No PyGObject bindings are required; Linux wxPython may use wxGTK internally.
+On Linux, ./run.sh uses /usr/bin/python3. wxPython is now the sole frontend and a required dependency. The wordstudy-wx command and python -m wordstudy.wx_main also launch the application. No PyGObject bindings are required; Linux wxPython may use wxGTK internally.
 
-The Debian package can be built with sh packaging/build-deb.sh. The distribution package name wordstudy-gtk and existing desktop icon identifier are retained for upgrades.
+The Debian package can be built with sh packaging/build-deb.sh. The Python distribution and Debian package are named wordstudy-wx, and the desktop icon identifier is org.wordstudy.WordStudyWX. If upgrading from the old pipx package, close WordStudy and run pipx uninstall wordstudy-gtk before installing the renamed package. For an old pip installation, uninstall the old package using its original Python environment. Remove any obsolete desktop launcher or manually created wrapper from the old installation if necessary.
 
 ## Reading and preferences
 
@@ -47,9 +47,9 @@ Open **Preferences → Add/Remove Modules**. The manager has Installed Modules (
 
 On first opening the manager, choose Go online or Stay offline. The choice is remembered and can be changed with Enable online module downloads in Preferences. Offline mode makes no catalog or download requests. Online mode automatically loads the MyBible registry; MySword only browses after you select a language and type and press Browse selected. Opening the manager applies any pending online checkbox change immediately; cancelling Preferences does not undo module operations or the online choice.
 
-The MyBible catalog excludes entries marked "hid": true by default. For developer testing only, launch with WORDSTUDY_SHOW_HIDDEN_MODULES=1 wordstudy. Check each third-party module's license before use. Uninstalling a module retains personal notes, bookmarks and preferences.
+Check each third-party module's license before use. Uninstalling a module retains personal notes, bookmarks and preferences.
 
-Existing user data locations are unchanged: on Linux, ~/.local/share/wordstudy-gtk/ (or under XDG_DATA_HOME); on Windows, %LOCALAPPDATA%\WordStudyGTK. No migration or reimport of modules is necessary.
+User data is stored in ~/.local/share/wordstudy-wx/ on Linux and macOS (or under XDG_DATA_HOME), and %LOCALAPPDATA%\WordStudyWX on Windows. On first launch, if the new directory does not exist, WordStudy renames the old wordstudy-gtk or WordStudyGTK directory to the new name, preserving modules, notes, bookmarks and preferences. Close the old application before upgrading. If both directories already exist, the new directory is used and the old one is left untouched; no automatic merge is attempted.
 
 ## Windows portable build (PyInstaller)
 
@@ -75,7 +75,7 @@ PYTHON=python3.12 bash packaging/build-macos.sh
 ```
 
 The script creates a private build environment, installs wxPython and
-PyInstaller, generates a Retina ICNS icon from packaging/org.wordstudy.WordStudyGTK.svg, runs the unit tests, builds a standalone Finder-launchable app,
+PyInstaller, generates a Retina ICNS icon from packaging/org.wordstudy.WordStudyWX.svg, runs the unit tests, builds a standalone Finder-launchable app,
 checks the frozen imports, and creates a ZIP:
 
 - dist/macos/WordStudy.app
@@ -89,8 +89,8 @@ universal binary or a cross-compiler.
 
 The app is ad-hoc signed, not Developer ID signed or notarized. Gatekeeper
 may block downloaded copies; public distribution requires separate signing
-and notarization. The existing macOS data path remains
-~/.local/share/wordstudy-gtk/ (or under XDG_DATA_HOME), outside the app bundle.
+and notarization. The macOS data path is
+~/.local/share/wordstudy-wx/ (or under XDG_DATA_HOME), outside the app bundle.
 
 The macOS app bundle workflow can also be run from GitHub Actions. It builds
 separate Intel and Apple Silicon archives on native runners and uploads them

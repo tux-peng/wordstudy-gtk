@@ -10,6 +10,8 @@ on:
       - 'install.sh'
       - 'run.sh'
       - 'packaging/build-deb.sh'
+      - 'packaging/org.wordstudy.WordStudyWX.desktop'
+      - 'packaging/org.wordstudy.WordStudyWX.svg'
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -32,14 +34,14 @@ jobs:
         run: |
           /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/wordstudy-venv"
           "$RUNNER_TEMP/wordstudy-venv/bin/python" -m pip install .
-          for command in wordstudy wordstudy-wx wordstudy-gtk; do
+          for command in wordstudy wordstudy-wx; do
             "$RUNNER_TEMP/wordstudy-venv/bin/$command" --check-imports
           done
       - name: Check Debian package
         run: |
           sh packaging/build-deb.sh
-          dpkg-deb --info ../wordstudy-gtk_0.3.0-1_all.deb
-          dpkg-deb --contents ../wordstudy-gtk_0.3.0-1_all.deb
+          dpkg-deb --info ../wordstudy-wx_0.3.0-1_all.deb
+          dpkg-deb --contents ../wordstudy-wx_0.3.0-1_all.deb
       - name: Launch wx frame in Xvfb
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/wordstudy-wx-test

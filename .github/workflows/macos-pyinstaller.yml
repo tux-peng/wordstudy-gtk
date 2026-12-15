@@ -12,7 +12,7 @@ on:
       - 'packaging/build-macos.sh'
       - 'packaging/macos_entry.py'
       - 'packaging/build-icons.py'
-      - 'packaging/org.wordstudy.WordStudyGTK.svg'
+      - 'packaging/org.wordstudy.WordStudyWX.svg'
       - '.github/workflows/macos-pyinstaller.yml'
 
 permissions:

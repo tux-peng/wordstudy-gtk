@@ -7,7 +7,7 @@ from wx.svg import SVGimage
 
 
 def build_icons(output: Path) -> None:
-    source = Path(__file__).resolve().with_name("org.wordstudy.WordStudyGTK.svg")
+    source = Path(__file__).resolve().with_name("org.wordstudy.WordStudyWX.svg")
     svg = SVGimage.CreateFromFile(str(source))
     if svg.width <= 0 or svg.height <= 0:
         raise ValueError(f"Invalid SVG dimensions: {source}")

@@ -66,7 +66,7 @@ try {
 WordStudy - Windows portable build
 Launch WordStudy.exe in this folder.
 Keep the entire folder together (including _internal).
-Your modules, notes and preferences are kept under %LOCALAPPDATA%\WordStudyGTK.
+Your modules, notes and preferences are kept under %LOCALAPPDATA%\WordStudyWX.
 This application is unsigned; Windows may display an unknown-publisher warning.
 '@ | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $Bundle "README-Windows.txt")
 

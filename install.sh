@@ -6,11 +6,11 @@ set -euo pipefail
 METHOD="${1:-pipx}"
 SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PYTHON="${PYTHON:-/usr/bin/python3}"
-VENV_DIR="${VENV_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wordstudy-gtk-venv}"
+VENV_DIR="${VENV_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wordstudy-wx-venv}"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 APPLICATIONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
-ICON_NAME="org.wordstudy.WordStudyGTK"
+ICON_NAME="org.wordstudy.WordStudyWX"
 ICON_SOURCE="$SOURCE_DIR/packaging/$ICON_NAME.svg"
 
 usage() {
@@ -48,8 +48,7 @@ else
     "$PYTHON" -m venv --system-site-packages "$VENV_DIR"
     "$VENV_DIR/bin/python" -m pip install --upgrade "$SOURCE_DIR"
     LAUNCH="$VENV_DIR/bin/wordstudy"
-    # Retain wrappers for all three command names.
-    for command in wordstudy wordstudy-gtk wordstudy-wx; do
+    for command in wordstudy wordstudy-wx; do
         cat > "$BIN_DIR/$command" <<EOF
 #!/bin/sh
 exec "$LAUNCH" "\$@"
@@ -64,7 +63,7 @@ if [[ "${2:-}" != "--no-desktop" ]]; then
     # Use a themed icon name so the desktop environment can resolve it at any scale.
     sed -e "s|^Exec=.*|Exec=$LAUNCH|" \
         -e "s|^Icon=.*|Icon=$ICON_NAME|" \
-        "$SOURCE_DIR/packaging/org.wordstudy.WordStudyGTK.desktop" \
+        "$SOURCE_DIR/packaging/org.wordstudy.WordStudyWX.desktop" \
         > "$APPLICATIONS_DIR/$ICON_NAME.desktop"
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" >/dev/null 2>&1 || true

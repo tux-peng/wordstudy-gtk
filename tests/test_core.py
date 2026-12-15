@@ -1,11 +1,13 @@
 """Run with python3 -m unittest discover -s tests -v; needs no GTK/display."""
 import gzip
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from wordstudy.markup import plain_text, styled_spans
 from wordstudy.modules import Library, ModuleError, inspect_module
@@ -79,6 +81,53 @@ class ReferenceTests(unittest.TestCase):
         self.assertIn('red', lower[0].styles)
         # KJ3-style tags must still paint red if format is left at the default.
         self.assertIn('red', styled_spans('<J>For God so loved</J>', bible=True)[0].styles)
+
+
+class DataDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        if os.name == "nt":
+            key, old, new = "LOCALAPPDATA", "WordStudyGTK", "WordStudyWX"
+        else:
+            key, old, new = "XDG_DATA_HOME", "wordstudy-gtk", "wordstudy-wx"
+        env = patch.dict(os.environ, {key: str(self.root)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.old = self.root / old
+        self.new = self.root / new
+
+    def test_new_default_directory(self):
+        library = Library()
+        self.assertEqual(library.data_dir, self.new)
+        self.assertTrue(library.module_dir.is_dir())
+        self.assertFalse(self.old.exists())
+
+    def test_migrate_legacy_modules_notes_and_preferences(self):
+        legacy = Library(self.old)
+        samples = create_samples(self.root / "samples")
+        module = legacy.import_file(samples[0])[0]
+        ref = Reference(43, 3, 16)
+        UserData(self.old).save_note(ref, "Keep this note")
+        prefs = DisplayPreferences(color_scheme="solarized-dark")
+        PreferencesStore(self.old).save(prefs)
+        library = Library()
+        self.assertEqual(library.data_dir, self.new)
+        self.assertFalse(self.old.exists())
+        self.assertEqual(library.installed[0].path, self.new / "modules" / "bbl" / module.path.name)
+        self.assertEqual(UserData(self.new).get_note(ref), "Keep this note")
+        self.assertEqual(PreferencesStore(self.new).load(), prefs)
+        self.assertEqual(Library().data_dir, self.new)
+
+    def test_existing_destination_is_not_merged_or_replaced(self):
+        Library(self.old)
+        Library(self.new)
+        (self.old / "keep.txt").write_text("old", encoding="utf-8")
+        (self.new / "keep.txt").write_text("new", encoding="utf-8")
+        self.assertEqual(Library().data_dir, self.new)
+        self.assertEqual((self.old / "keep.txt").read_text(encoding="utf-8"), "old")
+        self.assertEqual((self.new / "keep.txt").read_text(encoding="utf-8"), "new")
 
 
 class ModuleTests(unittest.TestCase):

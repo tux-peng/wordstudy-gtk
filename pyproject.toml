@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wordstudy-gtk"
+name = "wordstudy-wx"
 version = "0.3.0"
 description = "Cross-platform wxPython Bible study application for MySword and MyBible modules"
 readme = "README.md"
@@ -15,8 +15,6 @@ dependencies = ["wxPython>=4.2"]
 
 [project.scripts]
 wordstudy = "wordstudy.__main__:main"
-# Keep the old commands for existing installations and scripts.
-wordstudy-gtk = "wordstudy.__main__:main"
 wordstudy-wx = "wordstudy.__main__:main"
 
 [tool.setuptools.packages.find]

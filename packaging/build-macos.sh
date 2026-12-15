@@ -31,7 +31,7 @@ PY="$VENV/bin/python"
 "$PY" -m unittest discover -s tests -v
 
 ARCH="$("$PY" -c 'import platform; print(platform.machine())')"
-VERSION="$("$PY" -c 'from importlib.metadata import version; print(version("wordstudy-gtk"))')"
+VERSION="$("$PY" -c 'from importlib.metadata import version; print(version("wordstudy-wx"))')"
 ZIP="$DIST/WordStudy-macOS-$ARCH.zip"
 
 # PyInstaller bundles the interpreter, wxPython and native libraries.
